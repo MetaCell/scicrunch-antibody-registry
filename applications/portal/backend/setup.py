@@ -26,28 +26,33 @@ REQUIRES = [
     # Django itself is installed by the cloudharness-django base image as an
     # unpinned `Django>=5`. Pinning it here means the portal runs a known
     # version rather than whatever happened to be current when that image was
-    # last built. 6.1 is not reachable yet: both django-ninja and
-    # django-prometheus still declare `Django<6.1`.
-    "Django==6.0.8",
+    # last built. 6.1 is not reachable yet: django-prometheus still declares
+    # `Django<6.1`.
+    "Django==6.0.11",
+    # 3.x hard-pins tablib==3.5.0, which carries a stored-XSS advisory in its
+    # HTML export (fixed in tablib 3.10, reachable only through
+    # django-import-export 4.x). Until that migration is done, HTML is left
+    # out of IMPORT_EXPORT_FORMATS in portal/settings.py.
     "django-import-export==3.3.9",
-    "django-ninja==1.6.2",
+    "django-ninja==1.6.5",
     "django-prometheus==2.5.0",  # 2.4.1 caps at Django<6.0
-    "django-simple-history==3.11.0",
+    "django-simple-history==3.13.0",
     "gdown==5.2.2",
     "pandas==2.3.3",
-    "pillow==12.3.0",
-    "psycopg2-binary==2.9.12",
-    "sentry-sdk[django]==2.59.0",
+    "pillow==13.0.0",
+    "psycopg2-binary==2.9.13",
+    "sentry-sdk[django]==2.78.0",
     # Security floors for packages the portal never imports itself but pulls
     # in transitively. Each one keeps the resolver away from releases with a
     # known advisory; drop an entry once its parent requires a patched
     # release on its own.
-    "filelock>=3.20.3",  # via gdown
+    "certifi>=2026.10.18",  # via requests, sentry-sdk
+    "filelock>=4.3.0",  # via gdown
     "idna>=3.15",  # via requests
     "requests>=2.33.0",  # via gdown
-    "soupsieve>=2.8.4",  # via beautifulsoup4 -> gdown
-    "sqlparse>=0.5.4",  # via django
-    "urllib3>=2.7.0",  # via requests, sentry-sdk
+    "soupsieve>=4.0.0",  # via beautifulsoup4 -> gdown
+    "sqlparse>=0.6.0",  # via django
+    "urllib3>=2.8.0",  # via requests, sentry-sdk
 ]
 
 setup(

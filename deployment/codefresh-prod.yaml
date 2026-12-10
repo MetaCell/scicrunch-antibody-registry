@@ -1,3 +1,4 @@
+# Generated with: harness-deployment cloud-harness . -i portal -d areg.local -dtls -l -n areg -e prod
 version: '1.0'
 stages:
 - prepare
@@ -30,26 +31,25 @@ steps:
     working_directory: .
     commands:
     - bash cloud-harness/install.sh
-    - export HELM_NAME_ARG="$( [ -n "${{CHART_NAME}}" ] && printf -- "--name %s"
-      "${{CHART_NAME}}" )"
-    - export HELM_CHART_VERSION_ARG="$( [ -n "${{CHART_VERSION}}" ] && printf --
-      "--chart-version %s" "${{CHART_VERSION}}" )"
-    - export HELM_APP_VERSION_ARG="$( APP_VERSION_RESOLVED="${{APP_VERSION}}"; [
-      -z "$APP_VERSION_RESOLVED" ] && 
-      APP_VERSION_RESOLVED="${{DEPLOYMENT_TAG}}"; [ -n "$APP_VERSION_RESOLVED" ]
-      && printf -- "--app-version %s" "$APP_VERSION_RESOLVED" )"
-    - export HELM_META_ARGS="$HELM_NAME_ARG $HELM_CHART_VERSION_ARG 
-      $HELM_APP_VERSION_ARG"
-    - harness-deployment cloud-harness . -t ${{DEPLOYMENT_TAG}} -d ${{DOMAIN}} 
-      -r ${{REGISTRY}} -rsn '${{REGISTRY_SECRET}}' -n ${{NAMESPACE}} -e prod 
-      --no-cd $HELM_META_ARGS -i portal
+    - export HELM_NAME_ARG="$( [ -n "${{CHART_NAME}}" ] && printf -- "--name %s" "${{CHART_NAME}}"
+      )"
+    - export HELM_CHART_VERSION_ARG="$( [ -n "${{CHART_VERSION}}" ] && printf -- "--chart-version
+      %s" "${{CHART_VERSION}}" )"
+    - export HELM_APP_VERSION_ARG="$( APP_VERSION_RESOLVED="${{APP_VERSION}}"; [ -z
+      "$APP_VERSION_RESOLVED" ] && APP_VERSION_RESOLVED="${{DEPLOYMENT_TAG}}"; [ -n
+      "$APP_VERSION_RESOLVED" ] && printf -- "--app-version %s" "$APP_VERSION_RESOLVED"
+      )"
+    - export HELM_META_ARGS="$HELM_NAME_ARG $HELM_CHART_VERSION_ARG $HELM_APP_VERSION_ARG"
+    - harness-deployment cloud-harness . -t ${{DEPLOYMENT_TAG}} -d ${{DOMAIN}} -r
+      ${{REGISTRY}} -rsn '${{REGISTRY_SECRET}}' -n ${{NAMESPACE}} -e prod --no-cd
+      $HELM_META_ARGS -i portal
   prepare_deployment_view:
     commands:
     - helm template ./deployment/helm --debug -n ${{NAMESPACE}}
     environment:
     - ACTION=auth
     - KUBE_CONTEXT=${{NAMESPACE}}
-    image: codefresh/cfstep-helm:3.6.2
+    image: codefresh/cfstep-helm:3.14.4
     stage: prepare
     title: View helm chart
   deployment:
@@ -58,7 +58,7 @@ steps:
     working_directory: ./${{CF_REPO_NAME}}
     title: Installing chart
     arguments:
-      helm_version: 3.6.2
+      helm_version: 3.14.4
       chart_name: deployment/helm
       release_name: ${{NAMESPACE}}
       kube_context: ${{CLUSTER_NAME}}
@@ -68,4 +68,264 @@ steps:
       custom_value_files:
       - ./deployment/helm/values.yaml
       custom_values:
-      - 'apps_portal_harness_secrets_scicrunch-api-key="${{SCICRUNCH-API-KEY}}"'
+      - apps_portal_harness_secrets_scicrunch-api-key="${{SCICRUNCH_API_KEY}}"
+  publish:
+    type: parallel
+    steps:
+      publish_accounts:
+        title: Accounts
+        type: push
+        stage: publish
+        candidate: ${{REGISTRY}}/areg/accounts:${{ACCOUNTS_TAG}}
+        tags:
+        - ${{DEPLOYMENT_PUBLISH_TAG}}
+        - latest
+        registry: ${{REGISTRY_PUBLISH_URL}}
+        when:
+          condition:
+            all:
+              skipPublish: includes('${{ACCOUNTS_PUBLISH_SKIP}}', '{{ACCOUNTS_PUBLISH_SKIP}}')
+                == true
+      publish_accounts-api:
+        title: Accounts api
+        type: push
+        stage: publish
+        candidate: ${{REGISTRY}}/areg/accounts-api:${{ACCOUNTS_API_TAG}}
+        tags:
+        - ${{DEPLOYMENT_PUBLISH_TAG}}
+        - latest
+        registry: ${{REGISTRY_PUBLISH_URL}}
+        when:
+          condition:
+            all:
+              skipPublish: includes('${{ACCOUNTS_API_PUBLISH_SKIP}}', '{{ACCOUNTS_API_PUBLISH_SKIP}}')
+                == true
+      publish_cloudharness-base:
+        title: Cloudharness base
+        type: push
+        stage: publish
+        candidate: ${{REGISTRY}}/areg/cloudharness-base:${{CLOUDHARNESS_BASE_TAG}}
+        tags:
+        - ${{DEPLOYMENT_PUBLISH_TAG}}
+        - latest
+        registry: ${{REGISTRY_PUBLISH_URL}}
+        when:
+          condition:
+            all:
+              skipPublish: includes('${{CLOUDHARNESS_BASE_PUBLISH_SKIP}}', '{{CLOUDHARNESS_BASE_PUBLISH_SKIP}}')
+                == true
+      publish_cloudharness-django:
+        title: Cloudharness django
+        type: push
+        stage: publish
+        candidate: ${{REGISTRY}}/areg/cloudharness-django:${{CLOUDHARNESS_DJANGO_TAG}}
+        tags:
+        - ${{DEPLOYMENT_PUBLISH_TAG}}
+        - latest
+        registry: ${{REGISTRY_PUBLISH_URL}}
+        when:
+          condition:
+            all:
+              skipPublish: includes('${{CLOUDHARNESS_DJANGO_PUBLISH_SKIP}}', '{{CLOUDHARNESS_DJANGO_PUBLISH_SKIP}}')
+                == true
+      publish_cloudharness-flask:
+        title: Cloudharness flask
+        type: push
+        stage: publish
+        candidate: ${{REGISTRY}}/areg/cloudharness-flask:${{CLOUDHARNESS_FLASK_TAG}}
+        tags:
+        - ${{DEPLOYMENT_PUBLISH_TAG}}
+        - latest
+        registry: ${{REGISTRY_PUBLISH_URL}}
+        when:
+          condition:
+            all:
+              skipPublish: includes('${{CLOUDHARNESS_FLASK_PUBLISH_SKIP}}', '{{CLOUDHARNESS_FLASK_PUBLISH_SKIP}}')
+                == true
+      publish_portal:
+        title: Portal
+        type: push
+        stage: publish
+        candidate: ${{REGISTRY}}/areg/portal:${{PORTAL_TAG}}
+        tags:
+        - ${{DEPLOYMENT_PUBLISH_TAG}}
+        - latest
+        registry: ${{REGISTRY_PUBLISH_URL}}
+        when:
+          condition:
+            all:
+              skipPublish: includes('${{PORTAL_PUBLISH_SKIP}}', '{{PORTAL_PUBLISH_SKIP}}')
+                == true
+  build_application_images_0:
+    type: parallel
+    steps:
+      accounts:
+        title: Building accounts
+        type: build
+        stage: build
+        registry: ${{CODEFRESH_REGISTRY}}
+        buildkit: true
+        image_name: areg/accounts
+        working_directory: deployment/.overrides/accounts
+        dockerfile: Dockerfile
+        tags:
+        - ${{ACCOUNTS_TAG}}
+        - ${{DEPLOYMENT_PUBLISH_TAG}}-dev
+        - ${{CF_BRANCH_TAG_NORMALIZED_LOWER_CASE}}
+        build_arguments:
+        - NOCACHE=${{CF_BUILD_ID}}
+        - DEBUG=true
+        - PYTHON=python:3.12-slim-trixie
+        - NODE=node:22-alpine
+        - GATEKEEPER=quay.io/gogatekeeper/gatekeeper:4.6.0
+        when:
+          condition:
+            any:
+              buildDoesNotExist: includes('${{ACCOUNTS_TAG_EXISTS}}', '{{ACCOUNTS_TAG_EXISTS}}')
+                == true
+              forceNoCache: includes('${{ACCOUNTS_TAG_FORCE_BUILD}}', '{{ACCOUNTS_TAG_FORCE_BUILD}}')
+                == false
+      cloudharness-base:
+        title: Building cloudharness-base
+        type: build
+        stage: build
+        registry: ${{CODEFRESH_REGISTRY}}
+        buildkit: true
+        image_name: areg/cloudharness-base
+        working_directory: cloud-harness
+        dockerfile: infrastructure/base-images/cloudharness-base/Dockerfile
+        tags:
+        - ${{CLOUDHARNESS_BASE_TAG}}
+        - ${{DEPLOYMENT_PUBLISH_TAG}}-dev
+        - ${{CF_BRANCH_TAG_NORMALIZED_LOWER_CASE}}
+        build_arguments:
+        - NOCACHE=${{CF_BUILD_ID}}
+        - DEBUG=true
+        - PYTHON=python:3.12-slim-trixie
+        - NODE=node:22-alpine
+        - GATEKEEPER=quay.io/gogatekeeper/gatekeeper:4.6.0
+        when:
+          condition:
+            any:
+              buildDoesNotExist: includes('${{CLOUDHARNESS_BASE_TAG_EXISTS}}', '{{CLOUDHARNESS_BASE_TAG_EXISTS}}')
+                == true
+              forceNoCache: includes('${{CLOUDHARNESS_BASE_TAG_FORCE_BUILD}}', '{{CLOUDHARNESS_BASE_TAG_FORCE_BUILD}}')
+                == false
+    title: Build parallel step 1
+  build_application_images_1:
+    type: parallel
+    steps:
+      cloudharness-django:
+        title: Building cloudharness-django
+        type: build
+        stage: build
+        registry: ${{CODEFRESH_REGISTRY}}
+        buildkit: true
+        image_name: areg/cloudharness-django
+        working_directory: cloud-harness/infrastructure/common-images/cloudharness-django
+        dockerfile: Dockerfile
+        tags:
+        - ${{CLOUDHARNESS_DJANGO_TAG}}
+        - ${{DEPLOYMENT_PUBLISH_TAG}}-dev
+        - ${{CF_BRANCH_TAG_NORMALIZED_LOWER_CASE}}
+        build_arguments:
+        - NOCACHE=${{CF_BUILD_ID}}
+        - DEBUG=true
+        - CLOUDHARNESS_BASE=${{REGISTRY}}/areg/cloudharness-base:${{CLOUDHARNESS_BASE_TAG}}
+        - PYTHON=python:3.12-slim-trixie
+        - NODE=node:22-alpine
+        - GATEKEEPER=quay.io/gogatekeeper/gatekeeper:4.6.0
+        when:
+          condition:
+            any:
+              buildDoesNotExist: includes('${{CLOUDHARNESS_DJANGO_TAG_EXISTS}}', '{{CLOUDHARNESS_DJANGO_TAG_EXISTS}}')
+                == true
+              forceNoCache: includes('${{CLOUDHARNESS_DJANGO_TAG_FORCE_BUILD}}', '{{CLOUDHARNESS_DJANGO_TAG_FORCE_BUILD}}')
+                == false
+      cloudharness-flask:
+        title: Building cloudharness-flask
+        type: build
+        stage: build
+        registry: ${{CODEFRESH_REGISTRY}}
+        buildkit: true
+        image_name: areg/cloudharness-flask
+        working_directory: cloud-harness/infrastructure/common-images/cloudharness-flask
+        dockerfile: Dockerfile
+        tags:
+        - ${{CLOUDHARNESS_FLASK_TAG}}
+        - ${{DEPLOYMENT_PUBLISH_TAG}}-dev
+        - ${{CF_BRANCH_TAG_NORMALIZED_LOWER_CASE}}
+        build_arguments:
+        - NOCACHE=${{CF_BUILD_ID}}
+        - DEBUG=true
+        - CLOUDHARNESS_BASE=${{REGISTRY}}/areg/cloudharness-base:${{CLOUDHARNESS_BASE_TAG}}
+        - PYTHON=python:3.12-slim-trixie
+        - NODE=node:22-alpine
+        - GATEKEEPER=quay.io/gogatekeeper/gatekeeper:4.6.0
+        when:
+          condition:
+            any:
+              buildDoesNotExist: includes('${{CLOUDHARNESS_FLASK_TAG_EXISTS}}', '{{CLOUDHARNESS_FLASK_TAG_EXISTS}}')
+                == true
+              forceNoCache: includes('${{CLOUDHARNESS_FLASK_TAG_FORCE_BUILD}}', '{{CLOUDHARNESS_FLASK_TAG_FORCE_BUILD}}')
+                == false
+    title: Build parallel step 2
+  build_application_images_2:
+    type: parallel
+    steps:
+      accounts-api:
+        title: Building accounts-api
+        type: build
+        stage: build
+        registry: ${{CODEFRESH_REGISTRY}}
+        buildkit: true
+        image_name: areg/accounts-api
+        working_directory: applications/accounts-api
+        dockerfile: Dockerfile
+        tags:
+        - ${{ACCOUNTS_API_TAG}}
+        - ${{DEPLOYMENT_PUBLISH_TAG}}-dev
+        - ${{CF_BRANCH_TAG_NORMALIZED_LOWER_CASE}}
+        build_arguments:
+        - NOCACHE=${{CF_BUILD_ID}}
+        - DEBUG=true
+        - CLOUDHARNESS_BASE=${{REGISTRY}}/areg/cloudharness-base:${{CLOUDHARNESS_BASE_TAG}}
+        - CLOUDHARNESS_FLASK=${{REGISTRY}}/areg/cloudharness-flask:${{CLOUDHARNESS_FLASK_TAG}}
+        - PYTHON=python:3.12-slim-trixie
+        - NODE=node:22-alpine
+        - GATEKEEPER=quay.io/gogatekeeper/gatekeeper:4.6.0
+        when:
+          condition:
+            any:
+              buildDoesNotExist: includes('${{ACCOUNTS_API_TAG_EXISTS}}', '{{ACCOUNTS_API_TAG_EXISTS}}')
+                == true
+              forceNoCache: includes('${{ACCOUNTS_API_TAG_FORCE_BUILD}}', '{{ACCOUNTS_API_TAG_FORCE_BUILD}}')
+                == false
+      portal:
+        title: Building portal
+        type: build
+        stage: build
+        registry: ${{CODEFRESH_REGISTRY}}
+        buildkit: true
+        image_name: areg/portal
+        working_directory: applications/portal
+        dockerfile: Dockerfile
+        tags:
+        - ${{PORTAL_TAG}}
+        - ${{DEPLOYMENT_PUBLISH_TAG}}-dev
+        - ${{CF_BRANCH_TAG_NORMALIZED_LOWER_CASE}}
+        build_arguments:
+        - NOCACHE=${{CF_BUILD_ID}}
+        - DEBUG=true
+        - CLOUDHARNESS_DJANGO=${{REGISTRY}}/areg/cloudharness-django:${{CLOUDHARNESS_DJANGO_TAG}}
+        - PYTHON=python:3.12-slim-trixie
+        - NODE=node:22-alpine
+        - GATEKEEPER=quay.io/gogatekeeper/gatekeeper:4.6.0
+        when:
+          condition:
+            any:
+              buildDoesNotExist: includes('${{PORTAL_TAG_EXISTS}}', '{{PORTAL_TAG_EXISTS}}')
+                == true
+              forceNoCache: includes('${{PORTAL_TAG_FORCE_BUILD}}', '{{PORTAL_TAG_FORCE_BUILD}}')
+                == false
+    title: Build parallel step 3

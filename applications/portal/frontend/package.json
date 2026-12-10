@@ -13,8 +13,7 @@
     "start:dev": "DOMAIN=https://www.areg.dev.metacell.us  vite --host --mode development",
     "start:local": "DOMAIN=http://areg ACCOUNTS_API_DOMAIN=http://api.accounts.areg  vite --host",
     "preview": "vite preview",
-       "generate-client": "openapi-generator-cli generate -g typescript-axios -i ../api/openapi.json -o ./src/rest --additional-properties=modelPropertyNaming=camelCase"
-
+    "generate-client": "openapi-generator-cli generate -g typescript-axios -i ../api/openapi.json -o ./src/rest --additional-properties=modelPropertyNaming=camelCase"
   },
   "author": "",
   "license": "ISC",
@@ -25,7 +24,7 @@
     "@mui/material": "^6.5.0",
     "@mui/system": "^6.5.0",
     "@mui/x-data-grid": "^7.29.13",
-    "axios": "^1.16.0",
+    "axios": "^1.22.0",
     "formik": "^2.4.9",
     "lodash.debounce": "^4.0.8",
     "pluralize": "^8.0.0",
@@ -41,7 +40,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",
-    "@openapitools/openapi-generator-cli": "^2.32.0",
+    "@openapitools/openapi-generator-cli": "^2.44.0",
     "@types/node": "^24.12.2",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
@@ -52,8 +51,15 @@
     "eslint-plugin-react-refresh": "^0.5.2",
     "globals": "^16.5.0",
     "typescript": "~5.9.3",
-    "typescript-eslint": "^8.59.2",
-    "vite": "^7.3.3"
-
+    "typescript-eslint": "^8.74.0",
+    "vite": "^7.3.8"
+  },
+  "resolutions": {
+    "@openapitools/openapi-generator-cli/glob": "14.0.7"
+  },
+  "overrides": {
+    "@openapitools/openapi-generator-cli": {
+      "glob": "14.0.7"
+    }
   }
 }

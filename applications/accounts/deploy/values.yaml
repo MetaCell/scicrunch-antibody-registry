@@ -1,1 +1,9 @@
 # Deployment & Database
+harness:
+  database:
+    postgres:
+      # Pinned to a minor release instead of the floating `postgres:17` from
+      # cloud-harness: a floating tag only moves when a node happens to re-pull,
+      # so the running server could be any 17.x. Minor upgrades within 17 need
+      # no dump/restore.
+      image: postgres:17.12

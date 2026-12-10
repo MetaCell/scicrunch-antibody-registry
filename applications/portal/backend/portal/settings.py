@@ -161,6 +161,20 @@ KC_CLIENT_NAME = PROJECT_NAME.lower()
 from .constants import * # noqa: E402
 
 # ***********************************************************************
+# * Admin import/export formats
+# ***********************************************************************
+# django-import-export's defaults minus HTML. django-import-export 3.x pins
+# tablib 3.5.0, whose HTML export does not escape cell values (stored XSS,
+# PYSEC-2026-3702 / GHSA-gqgw-jghv-mxwx, fixed in tablib 3.10.0), and antibody
+# fields carry user-submitted text. Restore HTML only once the dependency is
+# on django-import-export 4.x / tablib >= 3.10.
+from import_export.formats import base_formats  # noqa: E402
+
+IMPORT_EXPORT_FORMATS = [
+    fmt for fmt in base_formats.DEFAULT_FORMATS if fmt is not base_formats.HTML
+]
+
+# ***********************************************************************
 # * Search result limits
 # ***********************************************************************
 # Configured under apps.portal.search_count_limit in values.yaml, separately

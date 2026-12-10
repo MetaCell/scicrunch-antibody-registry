@@ -96,9 +96,9 @@ harness:
     auto: true
     type: postgres
     size: 40Gi
-    image: postgres:17
+    image: postgres:17.12
     postgres:
-      image: postgres:17
+      image: postgres:17.12
       initialdb: antibody_registry
       args:
         - "-c"

@@ -18,4 +18,8 @@ proxy:
     read: 60
     send: 60
     keepalive: 60
-  
+source_images:
+  # Gatekeeper (the auth proxy in front of every secured app, www included).
+  # cloud-harness defaults to 4.6.0, built with Go 1.25.7 and older x/crypto and
+  # x/net: 54 HIGH findings at scan time vs 16 on 4.11.0, the latest 4.x.
+  GATEKEEPER: quay.io/gogatekeeper/gatekeeper:4.11.0
