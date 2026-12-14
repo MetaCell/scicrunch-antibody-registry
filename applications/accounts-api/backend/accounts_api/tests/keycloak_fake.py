@@ -4,7 +4,10 @@ An in-memory stand-in for cloudharness.auth.AuthClient and token validation.
 Users are returned as real cloudharness User models, like the real client
 does, so the service's handling of those models is exercised for real.
 """
+import copy
 from unittest import mock
+
+from keycloak.exceptions import KeycloakGetError, KeycloakPutError
 
 from cloudharness.auth.exceptions import UserNotFound as KeycloakUserNotFound
 from cloudharness.middleware import _authentication_token, get_authentication_token
@@ -56,6 +59,31 @@ KC_USERS = {
     },
 }
 
+# Required by the dev realm's user profile (read 2026-12-14). Keycloak
+# validates an admin update against the whole profile, so leaving one of these
+# out of the payload is an error even when the user has a value.
+REQUIRED_PROFILE_FIELDS = ("email", "firstName", "lastName")
+
+
+def admin_get_user(user_id):
+    """KeycloakAdmin.get_user: the raw user representation"""
+    if user_id not in KC_USERS:
+        raise KeycloakGetError(b'{"error":"User not found"}', response_code=404)
+    representation = copy.deepcopy(KC_USERS[user_id])
+    representation.pop("userGroups", None)  # added by cloudharness, not Keycloak
+    return representation
+
+
+def admin_update_user(user_id, payload):
+    """KeycloakAdmin.update_user, failing as Keycloak 26 did on dev for a partial payload"""
+    for field in REQUIRED_PROFILE_FIELDS:
+        if not payload.get(field):
+            raise KeycloakPutError(
+                ('{"field":"%s","errorMessage":"error-user-attribute-required","params":["%s"]}'
+                 % (field, field)).encode(), response_code=400)
+    return {}
+
+
 # directly assigned realm roles; carol is the administrator
 REALM_ROLES = {
     CAROL_ID: ["administrator", "default-roles-areg"],
@@ -84,6 +112,8 @@ class FakeAuthClient:
     @classmethod
     def reset(cls):
         cls.admin = mock.MagicMock(name="KeycloakAdmin")
+        cls.admin.get_user.side_effect = admin_get_user
+        cls.admin.update_user.side_effect = admin_update_user
         cls.last_query = None
         cls.role_checks = []
         cls.fail_with = None

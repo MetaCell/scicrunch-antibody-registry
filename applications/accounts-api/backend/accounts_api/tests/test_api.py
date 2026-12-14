@@ -243,7 +243,7 @@ class GetUsersTest(ApiTestCase):
 
 class UpdateUserTest(ApiTestCase):
     def test_update_own_user(self):
-        # what the portal sends: its whole user object, unknown properties included
+        # what the portal sends: its user object, unknown properties included
         body = {"firstName": "Alicia", "lastName": "", "email": "alice@example.org",
                 "orcid": ORCID, "preferredUsername": "alice", "realmAccess": {"roles": ["user"]}}
         response = self.put_json(f"/api/users/{ALICE_ID}", body)
@@ -255,7 +255,24 @@ class UpdateUserTest(ApiTestCase):
         self.assertEqual(user_id, ALICE_ID)
         self.assertEqual(payload["firstName"], "Alicia")
         self.assertEqual(payload["lastName"], "Liddell")  # empty keeps the current one
-        self.assertNotIn("email", payload)  # not changeable here
+        self.assertEqual(payload["attributes"]["orcid"], [ORCID])
+        self.assertEqual(payload["attributes"]["website"], ["https://alice.example.org"])  # not sent: kept
+
+    def test_portal_save_request(self):
+        # the request the account page sent on dev, which Keycloak refused
+        # with error-user-attribute-required for email
+        response = self.put_json(f"/api/users/{BOB_ID}",
+                                 {"firstName": "Bob", "lastName": "Builder-Smith", "email": "bob@example.org"},
+                                 token="bob-token")
+        self.assertEqual(response.status_code, 200)
+        user_id, payload = self.admin.update_user.call_args.args
+        self.assertEqual((payload["email"], payload["firstName"], payload["lastName"]),
+                         ("bob@example.org", "Bob", "Builder-Smith"))
+
+    def test_email_is_not_changed_here(self):
+        response = self.put_json(f"/api/users/{ALICE_ID}", {"email": "mallory@example.org"})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.admin.update_user.call_args.args[1]["email"], "alice@example.org")
 
     def test_update_another_user(self):
         response = self.put_json(f"/api/users/{ALICE_ID}", {"firstName": "Mallory"}, token="bob-token")
@@ -358,7 +375,9 @@ class OrcidTest(ApiTestCase):
         response = self.put_orcid(json.dumps(ORCID))
         self.assertEqual(response.status_code, 204)
         self.assertEqual(response.content, b"")
-        self.admin.update_user.assert_called_once_with(ALICE_ID, {"attributes": {"orcid": ORCID}})
+        user_id, payload = self.admin.update_user.call_args.args
+        self.assertEqual((user_id, payload["attributes"]["orcid"], payload["email"]),
+                         (ALICE_ID, [ORCID], "alice@example.org"))
         self.admin.add_user_social_login.assert_called_once_with(
             ALICE_ID, "orcid", "0000-0002-1825-0097", "0000-0002-1825-0097")
 

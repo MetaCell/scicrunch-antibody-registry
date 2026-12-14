@@ -10,6 +10,9 @@ Differences from the connexion version, on purpose:
   the connexion version let any signed-in user link their ORCID login to
   someone else's account
 - only administrators can list all users
+- a profile save changes only what the request carries (the connexion version
+  cleared avatar and website on every save, as the portal never sends them),
+  and sends Keycloak the whole user, which Keycloak 26 requires
 - an unknown user is a 404 (it was a 500 carrying the Python traceback)
 - handled errors are {"description": ...} objects, which is what the portal
   shows to the user, rather than bare JSON strings

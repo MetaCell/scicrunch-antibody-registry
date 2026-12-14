@@ -103,7 +103,31 @@ def map_user(kc_user) -> User:
     return user
 
 
+def _attribute(value) -> list:
+    """A Keycloak attribute value: a list of strings, empty to remove it"""
+    return [] if value is None or value == '' else [str(value)]
+
+
+def _save_user(admin_client, userid: str, names: dict, attributes: dict):
+    """
+    Apply changes to a user. Keycloak validates an admin update against the
+    whole user profile, so a partial payload fails on every required field it
+    leaves out (email, for a start): read the current representation and send
+    it back changed. names: root fields, applied when not empty; attributes:
+    merged into the user's attributes.
+    """
+    representation = admin_client.get_user(userid)
+    representation.update({key: value for key, value in names.items() if value})
+    representation['attributes'] = {**(representation.get('attributes') or {}), **attributes}
+    admin_client.update_user(userid, representation)
+
+
 def update_user(userid, user: User):
+    """
+    Update your own user. Names left empty keep their current values (Keycloak
+    requires them); avatar, website, ORCID iD and profiles change only when the
+    request carries them (null clears). The e-mail address is not changed here.
+    """
     client = AuthClient()
 
     try:
@@ -112,21 +136,16 @@ def update_user(userid, user: User):
         # let anyone through who also put the target's id in the body.)
         if current_user['id'] != userid:
             raise UserNotAuthorized
-        admin_client = client.get_admin_client()
-        updated_user = {
-            'firstName': user.first_name or current_user.first_name,
-            'lastName': user.last_name or current_user.last_name,
-            'username': user.username or current_user.username,
-            'attributes': {
-                **(current_user.get('attributes') or {}),
-                **({(PROFILE_PREFIX + k): user.profiles[k] for k in user.profiles} if user.profiles else {}),
-                'avatar': user.avatar,
-                'website': user.website,
-                'orcid': user.orcid
-            }
+        attributes = {
+            field: _attribute(getattr(user, field))
+            for field in ('avatar', 'website', 'orcid') if field in user.model_fields_set
         }
-
-        admin_client.update_user(userid, updated_user)
+        attributes.update({PROFILE_PREFIX + name: _attribute(url) for name, url in (user.profiles or {}).items()})
+        _save_user(client.get_admin_client(), userid, {
+            'firstName': user.first_name,
+            'lastName': user.last_name,
+            'username': user.username,
+        }, attributes)
         return get_user(userid)
     except KeycloakError as e:
         if e.response_code == 404:
@@ -162,14 +181,18 @@ def update_password(username: str, new_password: str):
 
 
 def associate_orcid_id(userid: str, orcid: str):
+    """Store the ORCID iD on the user and make it an ORCID login for the account"""
     client = AuthClient()
     admin_client = client.get_admin_client()
+    orcid_no_prefix = orcid.replace("https://orcid.org/", "")
     try:
-        orcid_no_prefix = orcid.replace("https://orcid.org/", "")
-
-        admin_client.update_user(userid, {"attributes": {"orcid": orcid}})
-        admin_client.add_user_social_login(userid, "orcid", orcid_no_prefix, orcid_no_prefix)
+        _save_user(admin_client, userid, {}, {'orcid': _attribute(orcid)})
     except KeycloakError as e:
+        raise Exception("Unhandled Keycloak exception while updating user") from e
+    try:
+        admin_client.add_user_social_login(userid, "orcid", orcid_no_prefix, orcid_no_prefix)
+    except KeycloakError:
+        # already linked, to a previous iD: replace the link
         try:
             admin_client.delete_user_social_login(userid, "orcid")
             admin_client.add_user_social_login(userid, "orcid", orcid_no_prefix, orcid_no_prefix)

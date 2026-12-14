@@ -134,28 +134,44 @@ class UpdateUserTest(ServiceTestCase):
         self.assertEqual(user_id, ALICE_ID)
         return payload
 
-    def test_payload(self):
+    def test_sends_the_whole_representation(self):
+        # Keycloak validates an update against the whole user profile
+        user_service.update_user(ALICE_ID, User(first_name="Alicia"))
+        self.admin.get_user.assert_called_once_with(ALICE_ID)
+        expected = {key: value for key, value in KC_USERS[ALICE_ID].items() if key != "userGroups"}
+        expected["firstName"] = "Alicia"
+        self.assertEqual(self.payload(), expected)
+
+    def test_attributes(self):
         user_service.update_user(ALICE_ID, User(
-            first_name="Alicia", profiles={"twitter": "https://x.com/alice"},
+            profiles={"twitter": "https://x.com/alice"},
             avatar="https://img.example.org/a.png", website="https://new.example.org", orcid=ORCID))
-        payload = self.payload()
-        self.assertEqual(payload["firstName"], "Alicia")
-        self.assertEqual(payload["lastName"], "Liddell")
-        self.assertEqual(payload["username"], "alice")
-        attributes = payload["attributes"]
-        # existing attributes are kept
+        attributes = self.payload()["attributes"]
+        # Keycloak attribute values are lists of strings
+        self.assertEqual(attributes["profile--twitter"], ["https://x.com/alice"])
+        self.assertEqual(attributes["avatar"], ["https://img.example.org/a.png"])
+        self.assertEqual(attributes["website"], ["https://new.example.org"])
+        self.assertEqual(attributes["orcid"], [ORCID])
+        # the others are kept
         self.assertEqual(attributes["locale"], ["en"])
         self.assertEqual(attributes["profile--github"], ["https://github.com/alice"])
-        self.assertEqual(attributes["profile--twitter"], "https://x.com/alice")
-        self.assertEqual(attributes["avatar"], "https://img.example.org/a.png")
-        self.assertEqual(attributes["website"], "https://new.example.org")
-        self.assertEqual(attributes["orcid"], ORCID)
 
-    def test_unset_avatar_website_and_orcid_are_cleared(self):
-        # as the connexion version did: the portal sends the full user each time
-        user_service.update_user(ALICE_ID, User(first_name="Alicia"))
+    def test_attributes_not_sent_are_kept(self):
+        # the portal never sends avatar, website or profiles
+        user_service.update_user(ALICE_ID, User.model_validate({"firstName": "Alicia", "email": "x@example.org"}))
+        self.assertEqual(self.payload()["attributes"], KC_USERS[ALICE_ID]["attributes"])
+
+    def test_null_clears_an_attribute(self):
+        user_service.update_user(ALICE_ID, User.model_validate({"website": None, "orcid": ""}))
         attributes = self.payload()["attributes"]
-        self.assertEqual((attributes["avatar"], attributes["website"], attributes["orcid"]), (None, None, None))
+        self.assertEqual((attributes["website"], attributes["orcid"]), ([], []))
+
+    def test_user_without_attributes(self):
+        set_current_token("bob-token")
+        user_service.update_user(BOB_ID, User(last_name="Builder-Smith"))
+        _, payload = self.admin.update_user.call_args.args
+        self.assertEqual(payload["attributes"], {})
+        self.assertEqual(payload["lastName"], "Builder-Smith")
 
     def test_empty_names_keep_the_current_ones(self):
         user_service.update_user(ALICE_ID, User(first_name="", last_name=None, username=""))
@@ -176,10 +192,12 @@ class UpdateUserTest(ServiceTestCase):
         self.admin.update_user.assert_not_called()
 
     def test_keycloak_errors(self):
-        self.admin.update_user.side_effect = KeycloakGetError("gone", response_code=404)
+        self.admin.get_user.side_effect = KeycloakGetError("gone", response_code=404)
         with self.assertRaises(user_service.UserNotFound):
             user_service.update_user(ALICE_ID, User(first_name="Alicia"))
-        self.admin.update_user.side_effect = KeycloakGetError("invalid", response_code=400)
+        self.admin.get_user.side_effect = None
+        self.admin.get_user.return_value = {"id": ALICE_ID, "firstName": "Alice", "lastName": "Liddell"}
+        # no e-mail on the user: Keycloak refuses, as it does for a partial payload
         with self.assertRaisesMessage(Exception, "Unhandled Keycloak exception"):
             user_service.update_user(ALICE_ID, User(first_name="Alicia"))
 
@@ -231,10 +249,27 @@ class PasswordTest(ServiceTestCase):
 
 class OrcidTest(ServiceTestCase):
     def test_associate(self):
-        user_service.associate_orcid_id(ALICE_ID, ORCID)
-        self.admin.update_user.assert_called_once_with(ALICE_ID, {"attributes": {"orcid": ORCID}})
+        user_service.associate_orcid_id(BOB_ID, ORCID)
+        user_id, payload = self.admin.update_user.call_args.args
+        self.assertEqual(user_id, BOB_ID)
+        self.assertEqual(payload["attributes"], {"orcid": [ORCID]})
+        self.assertEqual(payload["email"], "bob@example.org")  # the whole representation
         self.admin.add_user_social_login.assert_called_once_with(
-            ALICE_ID, "orcid", "0000-0002-1825-0097", "0000-0002-1825-0097")
+            BOB_ID, "orcid", "0000-0002-1825-0097", "0000-0002-1825-0097")
+        self.admin.delete_user_social_login.assert_not_called()
+
+    def test_keeps_other_attributes(self):
+        user_service.associate_orcid_id(ALICE_ID, "https://orcid.org/0000-0002-1694-233X")
+        attributes = self.admin.update_user.call_args.args[1]["attributes"]
+        self.assertEqual(attributes["orcid"], ["https://orcid.org/0000-0002-1694-233X"])
+        self.assertEqual(attributes["website"], ["https://alice.example.org"])
+
+    def test_attribute_update_failing(self):
+        # was swallowed by the login-replacement fallback: 204, nothing saved
+        self.admin.update_user.side_effect = KeycloakGetError("invalid", response_code=400)
+        with self.assertRaisesMessage(Exception, "Unhandled Keycloak exception while updating user"):
+            user_service.associate_orcid_id(ALICE_ID, ORCID)
+        self.admin.add_user_social_login.assert_not_called()
         self.admin.delete_user_social_login.assert_not_called()
 
     def test_replaces_an_existing_orcid_login(self):
