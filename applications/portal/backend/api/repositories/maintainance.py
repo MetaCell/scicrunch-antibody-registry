@@ -54,8 +54,15 @@ def refresh_antibody_stats():
         except Exception as e:
             log.error(f"Error refreshing antibody stats: {e}")
 
+    def refresh_stats_in_thread():
+        try:
+            refresh_stats_thread()
+        finally:
+            # this thread's own connection: nothing else will close it
+            connection.close()
+
     if not sync_execution:
-        threading.Thread(target=refresh_stats_thread).start()
+        threading.Thread(target=refresh_stats_in_thread).start()
     else:
         refresh_stats_thread()
 

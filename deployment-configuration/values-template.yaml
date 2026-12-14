@@ -1,6 +1,11 @@
 domain: areg.metacell.us
 mainapp: portal
 tls: true
+ingress:
+  # Stage and prod stay on ingress-nginx, although cloud-harness defaults
+  # to traefik since MetaCell/cloud-harness#908.
+  # Dev switches in values-template-dev.yaml.
+  ingressClass: nginx
 backup:
   active: true
   dir: /backups

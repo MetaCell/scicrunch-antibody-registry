@@ -40,6 +40,12 @@ REQUIRES = [
     "gdown==5.2.2",
     "pandas==2.3.3",
     "pillow==13.0.0",
+    # Django's PostgreSQL driver, with the connection pool configured in
+    # portal/settings.py. Django picks psycopg 3 over psycopg2 when both are
+    # installed.
+    "psycopg[binary,pool]==3.3.10",
+    # Not used by Django any more, but cloudharness_django.middleware imports
+    # psycopg2.errors at load time.
     "psycopg2-binary==2.9.13",
     "sentry-sdk[django]==2.78.0",
     # Security floors for packages the portal never imports itself but pulls

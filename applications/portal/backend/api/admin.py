@@ -2,12 +2,14 @@ from functools import cache
 
 from django.conf import settings
 from django.contrib import admin
+from django.contrib.admin.models import ADDITION, CHANGE, DELETION, LogEntry
 from django.contrib.admin.views.main import ChangeList
 from django.contrib.admin.widgets import ManyToManyRawIdWidget, FilteredSelectMultiple
 from django.contrib.postgres.search import SearchQuery
 from django.forms import CheckboxSelectMultiple
 from django.db.models import Q
 from django.contrib.auth.models import User
+from django.contrib.contenttypes.models import ContentType
 from django.forms import TextInput, Textarea, URLInput
 from django.db import models
 from django.db.models.functions import Length
@@ -16,6 +18,7 @@ from django.utils.encoding import smart_str
 from django.utils.html import escape, format_html_join, mark_safe
 from django.utils.text import format_lazy
 from import_export.admin import ImportExportModelAdmin
+from import_export.results import RowResult
 from simple_history.admin import SimpleHistoryAdmin
 from keycloak.exceptions import KeycloakGetError
 
@@ -373,6 +376,38 @@ class AntibodyAdmin(ImportExportModelAdmin, SimpleHistoryAdmin):
         kwargs[FOR_EXTANT_KEY] = request.POST.get(FOR_EXTANT_KEY, None)
         kwargs[METHOD_KEY] = request.POST.get(METHOD_KEY, None)
         return super().get_import_data_kwargs(request, *args, **kwargs)
+
+    def generate_log_entries(self, result, request):
+        # django-import-export 3.3.9 writes these through
+        # LogEntry.objects.log_action, which Django 6.0 removed, so every
+        # confirmed import ended in a 500 *after* its rows had committed.
+        # Same entries, written directly. Drop this override with the move to
+        # import-export 4.x (see setup.py), which calls log_actions instead.
+        if self.get_skip_admin_log():
+            return
+        action_flags = {
+            RowResult.IMPORT_TYPE_NEW: ADDITION,
+            RowResult.IMPORT_TYPE_UPDATE: CHANGE,
+            RowResult.IMPORT_TYPE_DELETE: DELETION,
+        }
+        content_type_id = ContentType.objects.get_for_model(self.model).pk
+        LogEntry.objects.bulk_create(
+            (
+                LogEntry(
+                    user_id=request.user.pk,
+                    content_type_id=content_type_id,
+                    object_id=str(row.object_id),
+                    # object_repr is varchar(200): the removed log_action
+                    # truncated it, postgres would raise instead
+                    object_repr=str(row.object_repr)[:200],
+                    action_flag=action_flags[row.import_type],
+                    change_message=f"{row.import_type} through import_export",
+                )
+                for row in result
+                if row.import_type in action_flags
+            ),
+            batch_size=1000,
+        )
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
         if db_field.name not in ("species", "applications"):

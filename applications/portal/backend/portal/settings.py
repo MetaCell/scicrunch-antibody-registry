@@ -130,6 +130,41 @@ from cloudharness.utils.config import ALLVALUES_PATH, CloudharnessConfig # noqa:
 # ***********************************************************************
 from cloudharness_django.settings import * # noqa: E402
 
+# ***********************************************************************
+# * Database connections
+# ***********************************************************************
+# Release the DB connection at the end of every request. Keep this at 0 while
+# the portal runs under ASGI (uvicorn): Django runs each request's sync code
+# in its own short-lived thread, and connections are per thread, so a
+# persistent connection (cloudharness_django sets CONN_MAX_AGE=600) is never
+# reused by a later request. It just stays open after the request until
+# garbage collection frees it, and under crawler traffic those idle leftovers
+# exhaust Postgres max_connections ("sorry, too many clients already").
+DATABASES["default"]["CONN_MAX_AGE"] = 0
+
+# Reuse connections through a pool instead: one psycopg pool per process
+# (per uvicorn worker), which also caps how many connections a worker can
+# open. Releasing a connection at the end of a request returns it to the pool.
+# Configured under apps.portal.db_pool in values.yaml; current_app falls back
+# to a stub without deployment config, hence the getattr() defaults.
+_db_pool = getattr(current_app, "db_pool", None)
+if (
+    DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql"
+    and bool(getattr(_db_pool, "enabled", True))
+):
+    DATABASES["default"].setdefault("OPTIONS", {})["pool"] = {
+        "min_size": int(getattr(_db_pool, "min_size", 2)),
+        "max_size": int(getattr(_db_pool, "max_size", 20)),
+        # seconds a request waits for a free connection before failing with
+        # OperationalError; short, so exhaustion shows up in Sentry as errors
+        # rather than as requests hanging behind the long proxy timeouts
+        "timeout": float(getattr(_db_pool, "timeout", 10)),
+    }
+    # check each pooled connection when it is handed out, so connections
+    # dropped while idle (e.g. by a database restart) are replaced instead of
+    # failing the request that gets them
+    DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
+
 DATABASES["default"]["TEST"] = {
     "ENGINE": "django.db.backends.postgres",
     "NAME": "testdb",

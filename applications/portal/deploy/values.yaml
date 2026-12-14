@@ -182,6 +182,19 @@ search_count_limit:
     limit: 1000
     choices: [100, 1000, 10000]
 
+# Postgres connection pool (see portal/settings.py). There is one pool per
+# process: each uvicorn worker (4, set in resources/supervisord.properties,
+# not by WORKERS above) and each manage.py run (migrations, cron jobs). Size it
+# together with max_connections (200, harness.database args above), which is
+# shared with pgAdmin and the backup jobs:
+# 4 workers x max_size is the portal's ceiling.
+db_pool:
+  enabled: true
+  min_size: 2
+  max_size: 20
+  # seconds a request waits for a free connection before failing
+  timeout: 10
+
 # Per-client API rate limits applied by nginx (see resources/nginx.conf).
 # Keyed on the bearer token, or on an nginx-issued cookie when anonymous.
 rate_limiting:
