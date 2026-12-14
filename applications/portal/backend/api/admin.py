@@ -382,7 +382,8 @@ class AntibodyAdmin(ImportExportModelAdmin, SimpleHistoryAdmin):
         # LogEntry.objects.log_action, which Django 6.0 removed, so every
         # confirmed import ended in a 500 *after* its rows had committed.
         # Same entries, written directly. Drop this override with the move to
-        # import-export 4.x (see setup.py), which calls log_actions instead.
+        # import-export 4.x (see pyproject.toml), which calls log_actions
+        # instead.
         if self.get_skip_admin_log():
             return
         action_flags = {

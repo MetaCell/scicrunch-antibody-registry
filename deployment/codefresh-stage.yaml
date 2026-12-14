@@ -183,20 +183,6 @@ steps:
             all:
               skipPublish: includes('${{CLOUDHARNESS_DJANGO_PUBLISH_SKIP}}', '{{CLOUDHARNESS_DJANGO_PUBLISH_SKIP}}')
                 == true
-      publish_cloudharness-flask:
-        title: Cloudharness flask
-        type: push
-        stage: publish
-        candidate: ${{REGISTRY}}/areg/cloudharness-flask:${{CLOUDHARNESS_FLASK_TAG}}
-        tags:
-        - ${{DEPLOYMENT_PUBLISH_TAG}}
-        - latest
-        registry: ${{REGISTRY_PUBLISH_URL}}
-        when:
-          condition:
-            all:
-              skipPublish: includes('${{CLOUDHARNESS_FLASK_PUBLISH_SKIP}}', '{{CLOUDHARNESS_FLASK_PUBLISH_SKIP}}')
-                == true
       publish_portal:
         title: Portal
         type: push
@@ -346,33 +332,6 @@ steps:
                 == true
               forceNoCache: includes('${{CLOUDHARNESS_DJANGO_TAG_FORCE_BUILD}}', '{{CLOUDHARNESS_DJANGO_TAG_FORCE_BUILD}}')
                 == false
-      cloudharness-flask:
-        title: Building cloudharness-flask
-        type: build
-        stage: build
-        registry: ${{CODEFRESH_REGISTRY}}
-        buildkit: true
-        image_name: areg/cloudharness-flask
-        working_directory: cloud-harness/infrastructure/common-images/cloudharness-flask
-        dockerfile: Dockerfile
-        tags:
-        - ${{CLOUDHARNESS_FLASK_TAG}}
-        - ${{DEPLOYMENT_PUBLISH_TAG}}-dev
-        - ${{CF_BRANCH_TAG_NORMALIZED_LOWER_CASE}}
-        build_arguments:
-        - NOCACHE=${{CF_BUILD_ID}}
-        - DEBUG=true
-        - CLOUDHARNESS_BASE=${{REGISTRY}}/areg/cloudharness-base:${{CLOUDHARNESS_BASE_TAG}}
-        - PYTHON=python:3.12-slim-trixie
-        - NODE=node:22-alpine
-        - GATEKEEPER=quay.io/gogatekeeper/gatekeeper:4.6.0
-        when:
-          condition:
-            any:
-              buildDoesNotExist: includes('${{CLOUDHARNESS_FLASK_TAG_EXISTS}}', '{{CLOUDHARNESS_FLASK_TAG_EXISTS}}')
-                == true
-              forceNoCache: includes('${{CLOUDHARNESS_FLASK_TAG_FORCE_BUILD}}', '{{CLOUDHARNESS_FLASK_TAG_FORCE_BUILD}}')
-                == false
     title: Build parallel step 2
   build_application_images_2:
     type: parallel
@@ -393,8 +352,7 @@ steps:
         build_arguments:
         - NOCACHE=${{CF_BUILD_ID}}
         - DEBUG=true
-        - CLOUDHARNESS_BASE=${{REGISTRY}}/areg/cloudharness-base:${{CLOUDHARNESS_BASE_TAG}}
-        - CLOUDHARNESS_FLASK=${{REGISTRY}}/areg/cloudharness-flask:${{CLOUDHARNESS_FLASK_TAG}}
+        - CLOUDHARNESS_DJANGO=${{REGISTRY}}/areg/cloudharness-django:${{CLOUDHARNESS_DJANGO_TAG}}
         - PYTHON=python:3.12-slim-trixie
         - NODE=node:22-alpine
         - GATEKEEPER=quay.io/gogatekeeper/gatekeeper:4.6.0

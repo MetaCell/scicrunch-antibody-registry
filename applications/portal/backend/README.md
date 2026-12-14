@@ -8,21 +8,22 @@ is an example of building a OpenAPI-enabled Django FastAPI server.
 This example uses the [Django](https://www.djangoproject.com/) library on top of [FastAPI](https://fastapi.tiangolo.com/).
 
 ## Requirements
-Python >= 3
+Python >= 3.12, [uv](https://docs.astral.sh/uv/) (tested with 0.13.13)
 
 Cloudharness libraries (check also dockerfile chain)
 
 ```
-pip install -e cloud-harness/libraries/models
-pip install -e cloud-harness/libraries/cloudharness-common
-pip install -r cloud-harness/infrastructure/common-images/cloudharness-fastapi/libraries/fastapi/requirements.txt 
-pip install -e cloud-harness/infrastructure/common-images/cloudharness-django/libraries/cloudharness-django
-pip install -r applications/portal/backend/requirements.txt
-pip install -e applications/portal/backend
+uv pip install -e cloud-harness/libraries/models
+uv pip install -e cloud-harness/libraries/cloudharness-common
+uv pip install -r cloud-harness/infrastructure/common-images/cloudharness-fastapi/libraries/fastapi/requirements.txt 
+uv pip install -e cloud-harness/infrastructure/common-images/cloudharness-django/libraries/cloudharness-django
+(cd applications/portal/backend && uv export --frozen --no-dev --no-emit-project -o /tmp/portal-requirements.txt)
+uv pip install -r /tmp/portal-requirements.txt
+uv pip install -e applications/portal/backend
 ```
 
-`requirements.txt` is a generated lockfile — the dependency list lives in `REQUIRES` in
-[setup.py](setup.py). See
+[uv.lock](uv.lock) is a generated lockfile — the dependency list lives in `dependencies` in
+[pyproject.toml](pyproject.toml). See
 [Backend dependencies](../README.md#backend-dependencies) before changing either.
 
 ## Local backend development

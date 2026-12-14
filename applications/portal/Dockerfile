@@ -23,13 +23,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR ${APP_DIR}
 RUN mkdir -p ${APP_DIR}/static/www
 
-COPY /backend/requirements.txt ${APP_DIR}
-RUN --mount=type=cache,target=/root/.cache python -m pip install --upgrade pip && pip install -r requirements.txt --prefer-binary
-
-COPY /backend/setup.py ${APP_DIR}
-RUN python3 -m pip install -e .
+COPY /backend/pyproject.toml /backend/uv.lock ${APP_DIR}/
+# Export the pinned tree from uv.lock (--frozen = no re-resolution; hashes are
+# kept and verified) and install it additively into the system Python.
+# Deliberately "uv pip install -r" rather than "uv sync": sync would prune the
+# packages the cloudharness base images installed, breaking cloudharness.
+RUN --mount=type=cache,target=/root/.cache python -m pip install uv==0.13.13 && \
+    uv export --frozen --no-dev --no-emit-project --format requirements-txt --output-file /tmp/requirements.lock && \
+    UV_LINK_MODE=copy uv pip install --system -r /tmp/requirements.lock && \
+    rm -f /tmp/requirements.lock
 
 COPY /backend ${APP_DIR}
+RUN --mount=type=cache,target=/root/.cache UV_LINK_MODE=copy uv pip install --system -e .
 RUN python3 manage.py collectstatic --noinput
 
 COPY --from=frontend /app/dist ${APP_DIR}/www

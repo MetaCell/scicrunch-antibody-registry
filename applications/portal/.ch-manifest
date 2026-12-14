@@ -1,0 +1,8 @@
+app-name: portal
+inferred: true
+templates:
+- base
+- webapp
+- django-ninja
+- db-postgres
+version: '2'
