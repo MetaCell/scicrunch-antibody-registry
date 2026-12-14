@@ -163,7 +163,7 @@ steps:
         - DEBUG=true
         - PYTHON=python:3.12-slim-trixie
         - NODE=node:22-alpine
-        - GATEKEEPER=quay.io/gogatekeeper/gatekeeper:4.6.0
+        - GATEKEEPER=quay.io/gogatekeeper/gatekeeper:4.11.0
         when:
           condition:
             any:
@@ -189,7 +189,7 @@ steps:
         - DEBUG=true
         - PYTHON=python:3.12-slim-trixie
         - NODE=node:22-alpine
-        - GATEKEEPER=quay.io/gogatekeeper/gatekeeper:4.6.0
+        - GATEKEEPER=quay.io/gogatekeeper/gatekeeper:4.11.0
         when:
           condition:
             any:
@@ -220,7 +220,7 @@ steps:
         - CLOUDHARNESS_BASE=${{REGISTRY}}/areg/cloudharness-base:${{CLOUDHARNESS_BASE_TAG}}
         - PYTHON=python:3.12-slim-trixie
         - NODE=node:22-alpine
-        - GATEKEEPER=quay.io/gogatekeeper/gatekeeper:4.6.0
+        - GATEKEEPER=quay.io/gogatekeeper/gatekeeper:4.11.0
         when:
           condition:
             any:
@@ -251,7 +251,7 @@ steps:
         - CLOUDHARNESS_DJANGO=${{REGISTRY}}/areg/cloudharness-django:${{CLOUDHARNESS_DJANGO_TAG}}
         - PYTHON=python:3.12-slim-trixie
         - NODE=node:22-alpine
-        - GATEKEEPER=quay.io/gogatekeeper/gatekeeper:4.6.0
+        - GATEKEEPER=quay.io/gogatekeeper/gatekeeper:4.11.0
         when:
           condition:
             any:
@@ -278,7 +278,7 @@ steps:
         - CLOUDHARNESS_DJANGO=${{REGISTRY}}/areg/cloudharness-django:${{CLOUDHARNESS_DJANGO_TAG}}
         - PYTHON=python:3.12-slim-trixie
         - NODE=node:22-alpine
-        - GATEKEEPER=quay.io/gogatekeeper/gatekeeper:4.6.0
+        - GATEKEEPER=quay.io/gogatekeeper/gatekeeper:4.11.0
         when:
           condition:
             any:
