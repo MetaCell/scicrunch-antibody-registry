@@ -1,6 +1,6 @@
 import { GridColumnVisibilityModel } from "@mui/x-data-grid";
 import { Antibody } from "../rest";
-import { modelType } from "../constants/constants";
+import { LIMIT_NUM_RESULTS, modelType } from "../constants/constants";
 import * as yup from "yup";
 
 export const SearchCriteriaOptions = {
@@ -126,3 +126,54 @@ export const checkIfRequestBodyIsSame = (newRequestBody, prevRequestBody) => {
   if (prevRequestBody === null) { return false }
   return JSON.stringify(newRequestBody) === JSON.stringify(prevRequestBody)
 }
+/**
+ * The backend stops counting search matches once it has seen LIMIT_NUM_RESULTS
+ * of them and reports exactly one past that, because counting the rest forces
+ * Postgres to visit every matching row -- over a minute on common terms. That
+ * one value therefore means "at least this many" and is shown as "10,000+".
+ *
+ * Tested for equality rather than as a threshold on purpose: the limit is
+ * switchable from values.yaml (apps.portal.search_count_limit), and when it is
+ * off the backend sends real totals well above LIMIT_NUM_RESULTS that must be
+ * shown verbatim. Keep this constant equal to the configured `limit`.
+ */
+export const isTotalCapped = (totalElements: number) =>
+  totalElements === LIMIT_NUM_RESULTS + 1;
+
+export const formatTotalElements = (totalElements: number) =>
+  isTotalCapped(totalElements)
+    ? `${LIMIT_NUM_RESULTS.toLocaleString("en-US")}+`
+    : totalElements.toLocaleString("en-US");
+
+/**
+ * The banner shown above the results when the search hit one of the backend's
+ * two large-result-set behaviours.
+ *
+ * They are separate conditions and can both apply at once, so the sentences
+ * compose: the cap is an equality on the sentinel total, while sorting is
+ * skipped for any result set over LIMIT_NUM_RESULTS whether or not the count
+ * itself was capped. Returns "" when neither applies.
+ */
+export const searchWarningMessage = (
+  totalElements: number,
+  isSorted: boolean
+): string => {
+  const sentences: string[] = [];
+  if (isTotalCapped(totalElements)) {
+    sentences.push(
+      `To keep this search fast, we're showing the first ${LIMIT_NUM_RESULTS.toLocaleString(
+        "en-US"
+      )} matches.`
+    );
+  }
+  if (totalElements > LIMIT_NUM_RESULTS && isSorted) {
+    sentences.push("Sorting isn't applied to result sets this large.");
+  }
+  if (!sentences.length) {
+    return "";
+  }
+  sentences.push(
+    "If you don't see what you're looking for, try a more specific search term or add a filter to narrow things down."
+  );
+  return sentences.join(" ");
+};

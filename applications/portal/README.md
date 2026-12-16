@@ -31,42 +31,63 @@ See [here](backend/README.md#Develop)
 
 ### Backend dependencies
 
-`REQUIRES` in [backend/setup.py](backend/setup.py) is the **single source of truth**.
-[backend/requirements.txt](backend/requirements.txt) is compiled from it and must never be
-edited by hand: it is a lockfile pinning the whole resolved tree (direct *and* transitive)
-with SHA256 hashes, so an image built today installs exactly what was tested.
+Dependencies are managed with [uv](https://docs.astral.sh/uv/), the same way as in
+neuroglass-research (tested with uv 0.13.13, the version the Dockerfile and dev-setup.sh
+install; older releases such as 0.9 can't parse the relative `exclude-newer`). `dependencies` in
+[backend/pyproject.toml](backend/pyproject.toml) is the **single source of truth**.
+[backend/uv.lock](backend/uv.lock) is generated from it and must never be edited by hand: it
+pins the whole resolved tree (direct *and* transitive) with SHA256 hashes, so an image built
+today installs exactly what was tested.
 
 To add, remove or bump a dependency:
 
-1. Edit `REQUIRES` in `backend/setup.py`.
-2. Regenerate the lockfile from the `backend` directory:
+1. Edit `dependencies` in `backend/pyproject.toml`.
+2. Refresh the lock from the `backend` directory:
    ```bash
-   uv pip compile setup.py -o requirements.txt \
-       --generate-hashes --universal --python-version 3.12
+   uv lock
    ```
-   `pip-compile` from [pip-tools](https://pip-tools.readthedocs.io/) accepts the same
-   arguments apart from `--universal`.
-3. Reinstall (`pip install -r requirements.txt && pip install -e .`) and run the tests.
-4. Commit `setup.py` and `requirements.txt` together.
+3. Reinstall into your environment and run the tests:
+   ```bash
+   uv export --frozen --no-dev --no-emit-project -o /tmp/portal-requirements.txt
+   uv pip install -r /tmp/portal-requirements.txt && uv pip install -e .
+   ```
+4. Commit `pyproject.toml` and `uv.lock` together.
+
+Don't run the portal through `uv sync`, `uv run` or a plain `uv add` (use `uv add --no-sync`
+if you want `uv add` at all). They sync a project virtualenv (`backend/.venv`) to *exactly*
+the portal's own dependencies, removing anything else, but the portal also needs the
+cloudharness libraries installed by the base images (locally, by
+[dev-setup.sh](dev-setup.sh)). The [Dockerfile](Dockerfile) and `dev-setup.sh` therefore
+export the lock and install it additively with `uv pip install`.
 
 Notes:
 
 * Direct dependencies are pinned exactly (`==`). The portal is a deployed application, not
   a redistributable library, so there is no reason to run against anything other than the
   versions it was tested with.
-* `REQUIRES` also carries `>=` floors for a handful of packages the portal never imports
+* `dependencies` also carries `>=` floors for a handful of packages the portal never imports
   itself, only to keep the resolver away from releases with known advisories. They are
-  grouped and commented in `setup.py`; drop one once its parent requires a patched release
-  on its own.
-* Recompiling reuses the versions already pinned in `requirements.txt` wherever they still
-  satisfy the constraints, so a bump stays a small diff instead of dragging every
-  transitive forward. To deliberately move one, add
-  `--upgrade-package <name>` (or `--upgrade` for all of them).
-* Because the lockfile carries hashes, pip switches to `--require-hashes` automatically —
-  no extra flags in the [Dockerfile](Dockerfile) or [dev-setup.sh](dev-setup.sh).
-* To check the result for known vulnerabilities:
+  grouped and commented in `pyproject.toml`; drop one once its parent requires a patched
+  release on its own.
+* `uv lock` keeps the versions already in `uv.lock` wherever they still satisfy the
+  constraints, so a bump stays a small diff instead of dragging every transitive forward.
+  To deliberately move one, run `uv lock --upgrade-package <name>` (or `uv lock --upgrade`
+  for all of them).
+* Supply-chain cooldown: `[tool.uv] exclude-newer = "7 days"` keeps the resolver off
+  releases younger than a week. To take an official security release sooner, give that
+  package its own cutoff in `exclude-newer-package` (see the comment there) as a full UTC
+  timestamp (a bare date is read in the local timezone, so the lock would depend on who ran
+  it), and remove the entry once the week has passed, since from then on it only holds the
+  package back.
+* The exported requirements carry the hashes and `uv pip install` verifies them, with no
+  extra flags in the Dockerfile or dev-setup.sh. `uv lock --check` tells you whether the lock
+  is still in step with `pyproject.toml`.
+* To check the result for known vulnerabilities, from `backend`:
   ```bash
-  pip-audit -r requirements.txt --no-deps
+  uv audit --frozen    # experimental in uv 0.13
+  # or, with pip-audit:
+  uv export --frozen --no-dev --no-emit-project -o /tmp/portal-requirements.txt
+  pip-audit -r /tmp/portal-requirements.txt --no-deps
   ```
   Auditing the *environment* instead (plain `pip-audit`) also reports packages that come
   from the cloudharness base images — connexion/flask, fastapi, python-keycloak and their

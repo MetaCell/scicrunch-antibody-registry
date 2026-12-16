@@ -1,3 +1,4 @@
+# Generated with: harness-deployment cloud-harness . -i portal -d areg.local -dtls -l -n areg -e prod
 version: '1.0'
 stages:
 - prepare
@@ -30,26 +31,25 @@ steps:
     working_directory: .
     commands:
     - bash cloud-harness/install.sh
-    - export HELM_NAME_ARG="$( [ -n "${{CHART_NAME}}" ] && printf -- "--name %s"
-      "${{CHART_NAME}}" )"
-    - export HELM_CHART_VERSION_ARG="$( [ -n "${{CHART_VERSION}}" ] && printf --
-      "--chart-version %s" "${{CHART_VERSION}}" )"
-    - export HELM_APP_VERSION_ARG="$( APP_VERSION_RESOLVED="${{APP_VERSION}}"; [
-      -z "$APP_VERSION_RESOLVED" ] && 
-      APP_VERSION_RESOLVED="${{DEPLOYMENT_TAG}}"; [ -n "$APP_VERSION_RESOLVED" ]
-      && printf -- "--app-version %s" "$APP_VERSION_RESOLVED" )"
-    - export HELM_META_ARGS="$HELM_NAME_ARG $HELM_CHART_VERSION_ARG 
-      $HELM_APP_VERSION_ARG"
-    - harness-deployment cloud-harness . -t ${{DEPLOYMENT_TAG}} -d ${{DOMAIN}} 
-      -r ${{REGISTRY}} -rsn '${{REGISTRY_SECRET}}' -n ${{NAMESPACE}} -e prod 
-      --no-cd $HELM_META_ARGS -i portal
+    - export HELM_NAME_ARG="$( [ -n "${{CHART_NAME}}" ] && printf -- "--name %s" "${{CHART_NAME}}"
+      )"
+    - export HELM_CHART_VERSION_ARG="$( [ -n "${{CHART_VERSION}}" ] && printf -- "--chart-version
+      %s" "${{CHART_VERSION}}" )"
+    - export HELM_APP_VERSION_ARG="$( APP_VERSION_RESOLVED="${{APP_VERSION}}"; [ -z
+      "$APP_VERSION_RESOLVED" ] && APP_VERSION_RESOLVED="${{DEPLOYMENT_TAG}}"; [ -n
+      "$APP_VERSION_RESOLVED" ] && printf -- "--app-version %s" "$APP_VERSION_RESOLVED"
+      )"
+    - export HELM_META_ARGS="$HELM_NAME_ARG $HELM_CHART_VERSION_ARG $HELM_APP_VERSION_ARG"
+    - harness-deployment cloud-harness . -t ${{DEPLOYMENT_TAG}} -d ${{DOMAIN}} -r
+      ${{REGISTRY}} -rsn '${{REGISTRY_SECRET}}' -n ${{NAMESPACE}} -e prod --no-cd
+      $HELM_META_ARGS -i portal
   prepare_deployment_view:
     commands:
     - helm template ./deployment/helm --debug -n ${{NAMESPACE}}
     environment:
     - ACTION=auth
     - KUBE_CONTEXT=${{NAMESPACE}}
-    image: codefresh/cfstep-helm:3.6.2
+    image: codefresh/cfstep-helm:3.14.4
     stage: prepare
     title: View helm chart
   deployment:
@@ -58,7 +58,7 @@ steps:
     working_directory: ./${{CF_REPO_NAME}}
     title: Installing chart
     arguments:
-      helm_version: 3.6.2
+      helm_version: 3.14.4
       chart_name: deployment/helm
       release_name: ${{NAMESPACE}}
       kube_context: ${{CLUSTER_NAME}}
@@ -68,4 +68,4 @@ steps:
       custom_value_files:
       - ./deployment/helm/values.yaml
       custom_values:
-      - 'apps_portal_harness_secrets_scicrunch-api-key="${{SCICRUNCH-API-KEY}}"'
+      - apps_portal_harness_secrets_scicrunch-api-key="${{SCICRUNCH_API_KEY}}"

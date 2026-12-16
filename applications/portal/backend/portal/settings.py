@@ -130,6 +130,41 @@ from cloudharness.utils.config import ALLVALUES_PATH, CloudharnessConfig # noqa:
 # ***********************************************************************
 from cloudharness_django.settings import * # noqa: E402
 
+# ***********************************************************************
+# * Database connections
+# ***********************************************************************
+# Release the DB connection at the end of every request. Keep this at 0 while
+# the portal runs under ASGI (uvicorn): Django runs each request's sync code
+# in its own short-lived thread, and connections are per thread, so a
+# persistent connection (cloudharness_django sets CONN_MAX_AGE=600) is never
+# reused by a later request. It just stays open after the request until
+# garbage collection frees it, and under crawler traffic those idle leftovers
+# exhaust Postgres max_connections ("sorry, too many clients already").
+DATABASES["default"]["CONN_MAX_AGE"] = 0
+
+# Reuse connections through a pool instead: one psycopg pool per process
+# (per uvicorn worker), which also caps how many connections a worker can
+# open. Releasing a connection at the end of a request returns it to the pool.
+# Configured under apps.portal.db_pool in values.yaml; current_app falls back
+# to a stub without deployment config, hence the getattr() defaults.
+_db_pool = getattr(current_app, "db_pool", None)
+if (
+    DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql"
+    and bool(getattr(_db_pool, "enabled", True))
+):
+    DATABASES["default"].setdefault("OPTIONS", {})["pool"] = {
+        "min_size": int(getattr(_db_pool, "min_size", 2)),
+        "max_size": int(getattr(_db_pool, "max_size", 20)),
+        # seconds a request waits for a free connection before failing with
+        # OperationalError; short, so exhaustion shows up in Sentry as errors
+        # rather than as requests hanging behind the long proxy timeouts
+        "timeout": float(getattr(_db_pool, "timeout", 10)),
+    }
+    # check each pooled connection when it is handed out, so connections
+    # dropped while idle (e.g. by a database restart) are replaced instead of
+    # failing the request that gets them
+    DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
+
 DATABASES["default"]["TEST"] = {
     "ENGINE": "django.db.backends.postgres",
     "NAME": "testdb",
@@ -139,8 +174,7 @@ DATABASES["default"]["TEST"] = {
 # Remove any duplicates that might come from cloudharness_django.settings
 INSTALLED_APPS = list(dict.fromkeys(INSTALLED_APPS + ["api", "portal"]))
 
-# override django admin base template with a local template
-# to add some custom styling
+# local overrides of admin templates (change form buttons, import form)
 TEMPLATES[0]["DIRS"] = [BASE_DIR / "templates"]
 
 # Static files (CSS, JavaScript, Images)
@@ -148,11 +182,6 @@ MEDIA_ROOT = PERSISTENT_ROOT
 STATIC_ROOT = os.path.join(BASE_DIR, "static")
 MEDIA_URL = "/media/"
 STATIC_URL = "/static/"
-
-# Ensure portal app static files are collected first (override Django defaults)
-STATICFILES_DIRS = [
-    os.path.join(BASE_DIR, "portal/static"),
-]
 
 if not os.path.exists(MEDIA_ROOT):
     os.makedirs(MEDIA_ROOT)
@@ -165,6 +194,44 @@ KC_CLIENT_NAME = PROJECT_NAME.lower()
 # portal specific roles
 
 from .constants import * # noqa: E402
+
+# ***********************************************************************
+# * Admin import/export formats
+# ***********************************************************************
+# django-import-export's defaults minus HTML. django-import-export 3.x pins
+# tablib 3.5.0, whose HTML export does not escape cell values (stored XSS,
+# PYSEC-2026-3702 / GHSA-gqgw-jghv-mxwx, fixed in tablib 3.10.0), and antibody
+# fields carry user-submitted text. Restore HTML only once the dependency is
+# on django-import-export 4.x / tablib >= 3.10.
+from import_export.formats import base_formats  # noqa: E402
+
+IMPORT_EXPORT_FORMATS = [
+    fmt for fmt in base_formats.DEFAULT_FORMATS if fmt is not base_formats.HTML
+]
+
+# ***********************************************************************
+# * Search result limits
+# ***********************************************************************
+# Configured under apps.portal.search_count_limit in values.yaml, separately
+# per surface: the public API caps how far it counts
+# (api.repositories.search_repository.search_count_cap) while the admin
+# changelist bounds the result set itself (api.admin.AntibodyAdmin).
+# current_app comes from cloudharness_django.settings and falls back to a stub
+# when the deployment config is absent, so every getattr() below has to hold.
+_search_count_limit = getattr(current_app, "search_count_limit", None)
+
+_portal_search_limit = getattr(_search_count_limit, "portal", None)
+SEARCH_COUNT_LIMIT_ENABLED = bool(getattr(_portal_search_limit, "enabled", True))
+SEARCH_COUNT_LIMIT = int(getattr(_portal_search_limit, "limit", LIMIT_NUM_RESULTS))
+
+_admin_search_limit = getattr(_search_count_limit, "admin", None)
+ADMIN_SEARCH_RESULT_LIMIT_ENABLED = bool(getattr(_admin_search_limit, "enabled", True))
+ADMIN_SEARCH_RESULT_LIMIT = int(getattr(_admin_search_limit, "limit", 1000))
+# offered in the changelist sidebar; the configured default is always included
+ADMIN_SEARCH_RESULT_LIMIT_CHOICES = sorted({
+    int(choice) for choice in
+    (getattr(_admin_search_limit, "choices", None) or [100, 1000, 10000])
+} | {ADMIN_SEARCH_RESULT_LIMIT})
 
 # ***********************************************************************
 # * Django Ninja Configuration

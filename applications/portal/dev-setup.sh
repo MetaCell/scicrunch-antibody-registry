@@ -25,27 +25,34 @@ do
 done
 
 pip install --upgrade pip || pip_upgrade_error
+# Same uv as the Dockerfile; older ones can't read backend/pyproject.toml's
+# relative exclude-newer.
+pip install "uv==0.13.13" || pip_upgrade_error
 
 # Install pip dependencies from cloudharness-base-debian image
 
 if $INSTALL_PYTEST; then
-    pip install pytest || install_error pytest
+    uv pip install pytest || install_error pytest
 fi
 
-pip install -r "$CH_DIRECTORY/libraries/models/requirements.txt" || install_error "models requirements"
-pip install -r "$CH_DIRECTORY/libraries/cloudharness-common/requirements.txt" || install_error "cloudharness-common requirements"
-pip install -r "$CH_DIRECTORY/libraries/client/cloudharness_cli/requirements.txt" || install_error "cloudharness_cli requirements"
+uv pip install -r "$CH_DIRECTORY/libraries/models/requirements.txt" || install_error "models requirements"
+uv pip install -r "$CH_DIRECTORY/libraries/cloudharness-common/requirements.txt" || install_error "cloudharness-common requirements"
+uv pip install -r "$CH_DIRECTORY/libraries/client/cloudharness_cli/requirements.txt" || install_error "cloudharness_cli requirements"
 
-pip install -e "$CH_DIRECTORY/libraries/models" || install_error models
-pip install -e "$CH_DIRECTORY/libraries/cloudharness-common" || install_error cloudharness-common
-pip install -e "$CH_DIRECTORY/libraries/client/cloudharness_cli" || install_error cloudharness_cli
+uv pip install -e "$CH_DIRECTORY/libraries/models" || install_error models
+uv pip install -e "$CH_DIRECTORY/libraries/cloudharness-common" || install_error cloudharness-common
+uv pip install -e "$CH_DIRECTORY/libraries/client/cloudharness_cli" || install_error cloudharness_cli
 
 # Install pip dependencies from cloudharness-django image
 
-pip install -e "$CH_DIRECTORY/infrastructure/common-images/cloudharness-django/libraries/cloudharness-django" || install_error cloudharness-django
+uv pip install -e "$CH_DIRECTORY/infrastructure/common-images/cloudharness-django/libraries/cloudharness-django" || install_error cloudharness-django
 
-# Install application
+# Install application dependencies from the lock file, then the app itself.
+# "uv pip install" rather than "uv sync": sync would remove the cloudharness
+# packages installed above.
 
-pip install -r "$CURRENT_DIRECTORY/backend/requirements.txt" || install_error "$APP_NAME dependencies"
-pip install -e "$CURRENT_DIRECTORY/backend" || install_error "$APP_NAME"
-
+LOCKED_REQUIREMENTS="$(mktemp)"
+trap 'rm -f "$LOCKED_REQUIREMENTS"' EXIT
+(cd "$CURRENT_DIRECTORY/backend" && uv export --frozen --no-dev --no-emit-project --format requirements-txt --output-file "$LOCKED_REQUIREMENTS" > /dev/null) || install_error "$APP_NAME dependencies (uv export)"
+uv pip install -r "$LOCKED_REQUIREMENTS" || install_error "$APP_NAME dependencies"
+uv pip install -e "$CURRENT_DIRECTORY/backend" || install_error "$APP_NAME"

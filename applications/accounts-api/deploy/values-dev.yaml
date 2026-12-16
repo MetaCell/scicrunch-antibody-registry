@@ -1,0 +1,10 @@
+harness:
+  test:
+    unit:
+      enabled: true
+      # Runs in the dev pipeline only, like the portal's unit tests: in the
+      # stage and prod pipelines the generated unit-test step would come before
+      # the image builds. The step does not start in the image's working
+      # directory, hence the absolute path.
+      commands:
+        - "python /usr/src/app/manage.py test accounts_api"

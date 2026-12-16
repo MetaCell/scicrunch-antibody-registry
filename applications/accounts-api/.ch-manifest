@@ -1,0 +1,6 @@
+app-name: accounts-api
+inferred: false
+templates:
+- base
+- django-ninja
+version: '2'

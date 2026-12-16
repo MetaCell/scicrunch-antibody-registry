@@ -4,6 +4,7 @@
 build/
 .vscode
 skaffold.yaml
+/Tiltfile
 /deployment.yaml
 **/__pycache__
 **/*.egg-info
@@ -12,3 +13,4 @@ skaffold.yaml
 .overrides
 .hypothesis
 *.ipynb
+.venv

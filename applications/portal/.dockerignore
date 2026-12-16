@@ -8,3 +8,4 @@
 **/__pycache__
 deploy/*.yaml
 backend/static
+**/.venv

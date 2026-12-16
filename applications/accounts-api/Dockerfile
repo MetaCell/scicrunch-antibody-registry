@@ -1,15 +1,29 @@
-ARG CLOUDHARNESS_FLASK
+ARG CLOUDHARNESS_DJANGO
 
-FROM $CLOUDHARNESS_FLASK
+FROM $CLOUDHARNESS_DJANGO
 
-ENV MODULE_NAME=accounts_api
-ENV WORKERS=2
+# Stateless Django Ninja API: no database, no static files, no frontend.
+# The base image provides APP_DIR and the cloudharness libraries.
 ENV PORT=8080
+ENV WORKERS=2
+ENV DJANGO_SETTINGS_MODULE=django_baseapp.settings
 
-COPY backend/requirements.txt /usr/src/app/
+WORKDIR ${APP_DIR}
 
-RUN pip3 install --no-cache-dir -r requirements.txt
+COPY backend/pyproject.toml backend/uv.lock ${APP_DIR}/
+# Export the pinned tree from uv.lock (--frozen = no re-resolution; hashes are
+# kept and verified) and install it additively into the system Python.
+# Deliberately "uv pip install -r" rather than "uv sync": sync would prune the
+# packages the cloudharness base images installed, breaking cloudharness.
+RUN --mount=type=cache,target=/root/.cache python -m pip install uv==0.13.13 && \
+    uv export --frozen --no-dev --no-emit-project --format requirements-txt --output-file /tmp/requirements.lock && \
+    UV_LINK_MODE=copy uv pip install --system -r /tmp/requirements.lock && \
+    rm -f /tmp/requirements.lock
 
-COPY backend /usr/src/app
+COPY backend ${APP_DIR}
+RUN --mount=type=cache,target=/root/.cache UV_LINK_MODE=copy uv pip install --system -e .
 
-RUN pip3 install -e .
+EXPOSE 8080
+
+# exec: uvicorn becomes PID 1 and receives the pod's SIGTERM directly
+CMD ["sh", "-c", "exec uvicorn --workers ${WORKERS} --host 0.0.0.0 --port ${PORT} django_baseapp.asgi:application"]

@@ -1,0 +1,46 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+# ---------------------------------------------------------------------------
+# `dependencies` below is the single source of truth for the backend's Python
+# dependencies. uv.lock pins the whole resolved tree (direct and transitive)
+# with hashes and must never be edited by hand.
+#
+# After changing the list, refresh the lock from this directory:
+#
+#     uv lock
+#
+# then reinstall and run the tests (python manage.py test). See README.md.
+#
+# The cloudharness libraries and python-keycloak are not listed: they come
+# from the cloudharness-django base image.
+# ---------------------------------------------------------------------------
+[project]
+name = "accounts_api"
+version = "1.0.0"
+description = "Accounts REST API: user profile, password and ORCID management on Keycloak"
+authors = [
+    {name = "MetaCell Developers", email = "developers@metacell.us"},
+]
+requires-python = ">=3.12"
+dependencies = [
+    # Pinned exactly, and to the portal's versions. The cloudharness-django
+    # base image installs an unpinned `Django>=5`.
+    "Django==6.0.11",
+    "django-ninja==1.6.5",
+    "uvicorn==0.46.0",
+    # Security floor for a package only pulled in transitively; drop it once
+    # Django requires a patched release on its own.
+    "sqlparse>=0.6.0",  # via django
+]
+
+[tool.setuptools.packages.find]
+include = ["accounts_api*", "django_baseapp*"]
+
+[tool.uv]
+# Supply-chain cooldown: only resolve releases that have been public for a
+# week. To take a release sooner (an official security fix), give just that
+# package its own cutoff in exclude-newer-package, as a full UTC timestamp
+# (uv reads a bare date in the local timezone).
+exclude-newer = "7 days"

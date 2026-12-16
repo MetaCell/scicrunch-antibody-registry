@@ -1,10 +1,15 @@
 from functools import cache
 
+from django.conf import settings
 from django.contrib import admin
+from django.contrib.admin.models import ADDITION, CHANGE, DELETION, LogEntry
+from django.contrib.admin.views.main import ChangeList
 from django.contrib.admin.widgets import ManyToManyRawIdWidget, FilteredSelectMultiple
+from django.contrib.postgres.search import SearchQuery
 from django.forms import CheckboxSelectMultiple
 from django.db.models import Q
 from django.contrib.auth.models import User
+from django.contrib.contenttypes.models import ContentType
 from django.forms import TextInput, Textarea, URLInput
 from django.db import models
 from django.db.models.functions import Length
@@ -13,6 +18,7 @@ from django.utils.encoding import smart_str
 from django.utils.html import escape, format_html_join, mark_safe
 from django.utils.text import format_lazy
 from import_export.admin import ImportExportModelAdmin
+from import_export.results import RowResult
 from simple_history.admin import SimpleHistoryAdmin
 from keycloak.exceptions import KeycloakGetError
 
@@ -36,6 +42,45 @@ from portal.settings import FOR_NEW_KEY, FOR_EXTANT_KEY, METHOD_KEY
 @admin.display(description="ab_id")
 def id_with_ab(obj: Antibody):
     return f"AB_{obj.ab_id}"
+
+
+def _strip_antibody_id_prefixes(term: str) -> str:
+    """
+    "RRID:AB_1234", "AB_1234" and "1234" all name antibody 1234.
+
+    Unlike utilities.strip_ab_from_id this is case-insensitive and also drops
+    the RRID prefix, because the value being pasted in was copied out of a
+    paper or out of the changelist's own AB_ column.
+    """
+    candidate = term.strip()
+    for prefix in ("RRID:", "AB_"):
+        if candidate.upper().startswith(prefix):
+            candidate = candidate[len(prefix):].strip()
+    return candidate
+
+
+RESULT_LIMIT_VAR = "result_limit"
+NO_RESULT_LIMIT = "all"
+
+
+class ResultLimitChangeList(ChangeList):
+    """
+    ChangeList that tolerates the result-limit control in the query string.
+
+    The limit bounds the search, it does not filter the data, so it is not a
+    ListFilter: in the sidebar it renders as "By result limit", which reads as
+    a facet over a field the antibodies do not have. It is a dropdown by the
+    search box instead (templates/admin/antibody_change_list.html).
+
+    A changelist rejects query-string parameters that no filter claims and
+    bounces to ?e=1, so the parameter is dropped from the lookups here;
+    AntibodyAdmin.result_limit reads it straight off the request.
+    """
+
+    def get_filters_params(self, params=None):
+        lookup_params = super().get_filters_params(params)
+        lookup_params.pop(RESULT_LIMIT_VAR, None)
+        return lookup_params
 
 
 class VerboseManyToManyRawIdWidget(ManyToManyRawIdWidget):
@@ -111,6 +156,9 @@ antibody_fields_shown = (
 class AntibodyAdmin(ImportExportModelAdmin, SimpleHistoryAdmin):
 
     change_form_template = "admin/antibody_change_form.html"
+    # adds the result-limit dropdown to the search toolbar; import_export
+    # picks this up as its base template, so IMPORT/EXPORT survive
+    change_list_template = "admin/antibody_change_list.html"
 
     # Import/Export module settings
     import_template_name = "admin/import_export/custom_import_form.html"
@@ -120,7 +168,17 @@ class AntibodyAdmin(ImportExportModelAdmin, SimpleHistoryAdmin):
     # list display settings
     list_filter = ("status",)
     list_display = (id_with_ab, "accession", "ab_name", "submitter_name", "citation", "status", "vendor", "catalog_num", "insert_time")
-    search_fields = ("ab_id", "ab_name", "catalog_num")
+    # only turns the search box on and documents what is searched: the matching
+    # itself is routed by get_search_results below, not by django's default
+    # __icontains over these names
+    search_fields = ("ab_id", "accession", "catalog_num", "owner__email", "vendor__name")
+    search_help_text = (
+        "Exact match on AB id, accession, catalog number, submitter email or vendor name. "
+        "Anything else falls back to a full-text search of the antibody record."
+    )
+    # drops the "(N total)" figure next to the result count, and with it a
+    # COUNT(*) over all 3.5M rows issued on every changelist view
+    show_full_result_count = False
 
     # the following - maintains the order of the fields
     fields = antibody_fields_shown
@@ -188,6 +246,126 @@ class AntibodyAdmin(ImportExportModelAdmin, SimpleHistoryAdmin):
             log.error(f"User {obj.uid} lookup error", exc_info=True)
             return "Error"
 
+    def get_search_results(self, request, queryset, search_term):
+        """
+        Try the identifying fields by exact match first, in order, and only
+        fall back to full text when none of them hits.
+
+        Django's default search runs __icontains over every entry in
+        search_fields, which PostgreSQL renders as
+        UPPER(col::text) LIKE UPPER('%term%'). The leading wildcard rules out
+        every btree, so each search sequentially scanned all 6GB of
+        api_antibody -- twice, since the paginator counts as well (5.3s per
+        scan on production-sized data). Nearly every admin lookup is for one
+        antibody the curator can already name, so an exact hit on an indexed
+        identifier answers it in about 2ms, and the fallback rides the same
+        antibody_search GIN index the public search uses.
+        """
+        term = search_term.strip()
+        if not term:
+            return queryset, False
+
+        for candidate in self._exact_match_searches(queryset, term):
+            if candidate.exists():
+                return self.bound_to_result_limit(request, candidate), False
+
+        return self.bound_to_result_limit(
+            request, queryset.filter(antibodysearch__search_vector=SearchQuery(term))), False
+
+    def get_changelist(self, request, **kwargs):
+        return ResultLimitChangeList
+
+    def changelist_view(self, request, extra_context=None):
+        return super().changelist_view(request, {
+            **(extra_context or {}),
+            "result_limit_var": RESULT_LIMIT_VAR,
+            "result_limit_options": self.result_limit_options(request),
+        })
+
+    def result_limit_options(self, request):
+        """The result-limit dropdown, rendered next to the search box."""
+        current = self.result_limit(request)
+        selected = NO_RESULT_LIMIT if current is None else str(current)
+        options = [(str(n), f"{n:,}") for n in self.result_limit_choices(request)]
+        options.append((NO_RESULT_LIMIT, "No limit (slow)"))
+        return [{"value": value, "label": label, "selected": value == selected}
+                for value, label in options]
+
+    def result_limit_choices(self, request):
+        """Row limits offered in the dropdown."""
+        return settings.ADMIN_SEARCH_RESULT_LIMIT_CHOICES
+
+    def result_limit(self, request):
+        """
+        Rows this search may return: the curator's choice, else the configured
+        default, or None for an unbounded (slow, exact) search.
+        """
+        default = (settings.ADMIN_SEARCH_RESULT_LIMIT
+                   if settings.ADMIN_SEARCH_RESULT_LIMIT_ENABLED else None)
+        chosen = request.GET.get(RESULT_LIMIT_VAR)
+        if chosen is None:
+            return default
+        if chosen == NO_RESULT_LIMIT:
+            return None
+        try:
+            chosen = int(chosen)
+        except ValueError:
+            return default
+        # only honour values actually offered: anything else is an arbitrarily
+        # expensive query asked for through the query string
+        return chosen if chosen in self.result_limit_choices(request) else default
+
+    def bound_to_result_limit(self, request, queryset):
+        """
+        Restrict a search to at most result_limit() rows.
+
+        Bounding the queryset rather than only the paginator's count keeps the
+        reported total, the page links and the "select all N" bulk action
+        agreeing on one set. Capping just the count would leave select-across
+        running over every match while the page claimed there were `limit` --
+        with delete_selected registered, that is not a cosmetic difference.
+
+        The LIMIT inside the subquery also stops Postgres flattening it into a
+        semi-join, so a term matching ~1.6M antibodies costs about 220ms
+        instead of the 18s an exact count of them takes.
+        """
+        limit = self.result_limit(request)
+        if limit is None:
+            return queryset
+        return queryset.filter(pk__in=queryset.values("pk")[:limit])
+
+    def _exact_match_searches(self, queryset, term):
+        """
+        The exact-match routes, in priority order, each an equality on an
+        indexed column of api_antibody.
+
+        ab_id and accession hold digits, so a plain __exact rides their btrees;
+        __iexact would wrap them in UPPER() and miss. catalog_num does use
+        __iexact, which matches the existing antibody_catalog_num_upper_idx.
+
+        Vendor and submitter are resolved against their own (small) tables
+        first and passed in as ids. Handing the ORM a join or a subquery
+        instead lets Postgres drive it from api_antibody, which degenerates
+        into a scan of all 3.5M rows precisely when the name matches nothing
+        -- 13s measured, on the miss that precedes every fallback to full text.
+        """
+        ab_id = _strip_antibody_id_prefixes(term)
+        if ab_id.isdigit():
+            yield queryset.filter(ab_id=ab_id)
+            yield queryset.filter(accession=ab_id)
+
+        yield queryset.filter(catalog_num__iexact=term)
+
+        owner_ids = list(User.objects.filter(email__iexact=term)
+                         .values_list("pk", flat=True))
+        if owner_ids:
+            yield queryset.filter(owner_id__in=owner_ids)
+
+        vendor_ids = list(Vendor.objects.filter(name__iexact=term)
+                          .values_list("pk", flat=True))
+        if vendor_ids:
+            yield queryset.filter(vendor_id__in=vendor_ids)
+
     def get_resource_kwargs(self, request, *args, **kwargs):
         rk = super().get_resource_kwargs(request, *args, **kwargs)
         rk["request"] = request
@@ -199,16 +377,38 @@ class AntibodyAdmin(ImportExportModelAdmin, SimpleHistoryAdmin):
         kwargs[METHOD_KEY] = request.POST.get(METHOD_KEY, None)
         return super().get_import_data_kwargs(request, *args, **kwargs)
 
-    def get_search_results(self, request, queryset, search_term):
-        queryset, may_have_duplicates = super().get_search_results(
-            request,
-            queryset,
-            search_term,
+    def generate_log_entries(self, result, request):
+        # django-import-export 3.3.9 writes these through
+        # LogEntry.objects.log_action, which Django 6.0 removed, so every
+        # confirmed import ended in a 500 *after* its rows had committed.
+        # Same entries, written directly. Drop this override with the move to
+        # import-export 4.x (see pyproject.toml), which calls log_actions
+        # instead.
+        if self.get_skip_admin_log():
+            return
+        action_flags = {
+            RowResult.IMPORT_TYPE_NEW: ADDITION,
+            RowResult.IMPORT_TYPE_UPDATE: CHANGE,
+            RowResult.IMPORT_TYPE_DELETE: DELETION,
+        }
+        content_type_id = ContentType.objects.get_for_model(self.model).pk
+        LogEntry.objects.bulk_create(
+            (
+                LogEntry(
+                    user_id=request.user.pk,
+                    content_type_id=content_type_id,
+                    object_id=str(row.object_id),
+                    # object_repr is varchar(200): the removed log_action
+                    # truncated it, postgres would raise instead
+                    object_repr=str(row.object_repr)[:200],
+                    action_flag=action_flags[row.import_type],
+                    change_message=f"{row.import_type} through import_export",
+                )
+                for row in result
+                if row.import_type in action_flags
+            ),
+            batch_size=1000,
         )
-        search_term = search_term.strip()
-        if search_term.lower().startswith("ab_"):
-            queryset |= self.model.objects.filter(ab_id=search_term[3:])
-        return queryset, may_have_duplicates
 
     def formfield_for_manytomany(self, db_field, request, **kwargs):
         if db_field.name not in ("species", "applications"):

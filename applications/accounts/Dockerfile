@@ -1,4 +1,4 @@
-FROM quay.io/keycloak/keycloak:26.7
+FROM quay.io/keycloak/keycloak:26.8.2
 
 EXPOSE 9000
 EXPOSE 8080

@@ -1,2 +1,5 @@
 backup:
   active: false
+ingress:
+  # metacell-dev runs Traefik v3.8 with its CRDs, and DNS already points at it.
+  ingressClass: traefik

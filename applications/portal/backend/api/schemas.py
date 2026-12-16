@@ -212,13 +212,13 @@ class Antibody(AbstractAntibody, AntibodyCoreId):
     @staticmethod
     def resolve_url(obj):
         """Handle URL with permission checking"""
-        from api.mappers.mapping_utils import get_url_if_permitted
+        from api.helpers.data_filtering import get_url_if_permitted
         return get_url_if_permitted(obj)
 
     @staticmethod
     def resolve_show_link(obj):
         """Handle show_link logic"""
-        return obj.show_link if obj.show_link is not None else (obj.vendor and obj.vendor.show_link)
+        return obj.is_link_shown
 
     @staticmethod
     def resolve_catalog_num(obj):

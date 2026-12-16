@@ -1,0 +1,83 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+# ---------------------------------------------------------------------------
+# `dependencies` below is the single source of truth for the backend's Python
+# dependencies. uv.lock pins the whole resolved tree (direct and transitive)
+# with hashes and must never be edited by hand.
+#
+# After changing the list, refresh the lock from this directory:
+#
+#     uv lock
+#
+# then reinstall and run the tests. See ../README.md#backend-dependencies.
+# ---------------------------------------------------------------------------
+[project]
+name = "portal"
+version = "1.0.0"
+description = "Antibody Registry web application"
+authors = [
+    {name = "MetaCell Developers", email = "developers@metacell.us"},
+]
+requires-python = ">=3.12"
+dependencies = [
+    # Pinned exactly: the portal is a deployed application rather than a
+    # redistributable library, so there is no reason to run against anything
+    # other than the versions it was tested with.
+    #
+    # Django itself is installed by the cloudharness-django base image as an
+    # unpinned `Django>=5`. Pinning it here means the portal runs a known
+    # version rather than whatever happened to be current when that image was
+    # last built. 6.1 is not reachable yet: django-prometheus still declares
+    # `Django<6.1`.
+    "Django==6.0.11",
+    # 3.x hard-pins tablib==3.5.0, which carries a stored-XSS advisory in its
+    # HTML export (fixed in tablib 3.10, reachable only through
+    # django-import-export 4.x). Until that migration is done, HTML is left
+    # out of IMPORT_EXPORT_FORMATS in portal/settings.py.
+    "django-import-export==3.3.9",
+    "django-ninja==1.6.5",
+    "django-prometheus==2.5.0",  # 2.4.1 caps at Django<6.0
+    "django-simple-history==3.13.0",
+    "gdown==5.2.2",
+    "pandas==2.3.3",
+    "pillow==13.0.0",
+    # Django's PostgreSQL driver, with the connection pool configured in
+    # portal/settings.py. Django picks psycopg 3 over psycopg2 when both are
+    # installed.
+    "psycopg[binary,pool]==3.3.10",
+    # Not used by Django any more, but cloudharness_django.middleware imports
+    # psycopg2.errors at load time.
+    "psycopg2-binary==2.9.13",
+    "sentry-sdk[django]==2.78.0",
+    # Security floors for packages the portal never imports itself but pulls
+    # in transitively. Each one keeps the resolver away from releases with a
+    # known advisory; drop an entry once its parent requires a patched
+    # release on its own.
+    "certifi>=2026.10.18",  # via requests, sentry-sdk
+    "filelock>=4.3.0",  # via gdown
+    "idna>=3.15",  # via requests
+    "requests>=2.33.0",  # via gdown
+    "soupsieve>=4.0.0",  # via beautifulsoup4 -> gdown
+    "sqlparse>=0.6.0",  # via django
+    "urllib3>=2.8.0",  # via requests, sentry-sdk
+]
+
+# The backend directory is a flat layout that also holds data, logs and static
+# files, so name the importable packages instead of relying on auto-discovery.
+[tool.setuptools.packages.find]
+include = ["api*", "portal*"]
+
+[tool.uv]
+# Supply-chain cooldown: only resolve releases that have been public for a
+# week. To take a release sooner (an official security fix), give just that
+# package its own cutoff in exclude-newer-package, the day after the release.
+# Always write a full UTC timestamp: uv reads a bare date in the local
+# timezone, which would make uv.lock depend on who ran `uv lock`.
+exclude-newer = "7 days"
+# These releases were pinned before the window had passed them (psycopg on
+# 2026-12-14, sentry-sdk in the 2026-12-10 security pass). A per-package
+# cutoff replaces the window for that package, so once the window reaches a
+# date (2026-12-16 / 2026-12-17) its entry only blocks newer releases: drop it.
+exclude-newer-package = { psycopg = "2026-12-09T00:00:00Z", psycopg-binary = "2026-12-09T00:00:00Z", psycopg-pool = "2026-12-09T00:00:00Z", sentry-sdk = "2026-12-10T00:00:00Z" }

@@ -34,8 +34,59 @@ def flat(l):
     return [item for sublist in l for item in sublist]
 
 
+def search_count_cap():
+    """
+    Row count at which a search stops counting, or None when counting is exact.
+
+    An exact count is the whole cost of a search: to count a full-text match
+    Postgres has to visit every matching heap row, and a common term matches
+    millions of them (measured on a full-size database: 18s for ~1.6M matches,
+    against 40ms for the page of results itself). Nothing downstream can use a
+    number larger than the cap -- past MAX_SORTED the results come back
+    unranked and the UI renders the total as "10,000+" -- so the count stops
+    one row past the limit and the planner turns it into an early-exit scan.
+
+    One row *past* the limit, so a caller can still tell "exactly the limit"
+    from "more than the limit".
+
+    Both the switch and the limit come from apps.portal.search_count_limit in
+    values.yaml. Read per call rather than at import so a deployment (or a
+    test) can change them without the module having been reloaded.
+    """
+    if not settings.SEARCH_COUNT_LIMIT_ENABLED:
+        return None
+    return settings.SEARCH_COUNT_LIMIT + 1
+
+
+def capped_count(queryset):
+    """Number of rows in `queryset`, stopping the scan at search_count_cap()."""
+    cap = search_count_cap()
+    if cap is None:
+        return queryset.count()
+    return queryset.values("pk")[:cap].count()
+
+
+def count_is_capped(count):
+    """True when `count` hit the cap, i.e. the real total is unknown but larger."""
+    cap = search_count_cap()
+    return cap is not None and count >= cap
+
+
+def curated_antibodies_count():
+    """Exact number of curated antibodies, from the AntibodyStats cache."""
+    # imported lazily: api.services imports the repositories, not the reverse
+    from api.services import antibody_service
+    return antibody_service.count()
+
+
 def pageitems_if_page_in_bound(page, p):
     """Return Django model instances directly - Django Ninja handles serialization"""
+    if count_is_capped(p.count):
+        # num_pages is a floor rather than the real bound when the count was
+        # capped, so it cannot be used to reject a page: slice straight into
+        # the queryset and let an out-of-range page come back empty on its own.
+        first = max(page - 1, 0) * p.per_page  # get_page() treats page < 1 as page 1
+        return list(p.object_list[first:first + p.per_page])
     return list(p.get_page(page)) if page <= p.num_pages else []
 
 
@@ -57,7 +108,11 @@ def fts_by_catalog_number(search: str, page, size, filters=None):
         Antibody.objects.annotate(
             search=vector,
             ranking=SearchRank(vector, search_query, normalization=Value(1)))
-        .filter(search=search_query, ranking__gte=MIN_CATALOG_RANKING, status=STATUS.CURATED)
+        # no `ranking__gte=MIN_CATALOG_RANKING` here: ts_rank is never negative,
+        # so the predicate excluded nothing while forcing the tsvector and its
+        # rank to be recomputed for every candidate row -- in the count query
+        # too (measured: 22ms against 0.8ms for the same count)
+        .filter(search=search_query, status=STATUS.CURATED)
     ).select_related("vendor").prefetch_related("species").prefetch_related("applications")
 
     # if we match catalog_num or cat_alt, we return those results without looking for other fields
@@ -66,7 +121,7 @@ def fts_by_catalog_number(search: str, page, size, filters=None):
     catalog_num_match_filtered = catalog_num_match \
         .filter(convert_filters_to_q(filters))
 
-    count = catalog_num_match_filtered.count()
+    count = capped_count(catalog_num_match_filtered)
 
     if count < MAX_SORTED:
         catalog_num_match_filtered = apply_fts_sorting(
@@ -139,6 +194,8 @@ def fts_and_filter_search(page: int = 0, size: int = 10, search: str = '', filte
     # If the catalog number is not matched, then return records if the query matches any visible or invisible field.
     # highlight_cols = flat((F(f), Value(' ')) for f in search_col_names)[:-1]
 
+    filters_q = convert_filters_to_q(filters)
+
     if not search:
         base_query = Antibody.objects.filter(status=STATUS.CURATED)
         count_base = base_query
@@ -150,10 +207,20 @@ def fts_and_filter_search(page: int = 0, size: int = 10, search: str = '', filte
         # count on a queryset without the ranking annotation: combined with
         # DISTINCT, the annotation forces ts_rank() to be computed per row
         # inside the COUNT subquery
-        count_base = Antibody.objects.filter(
-            antibodysearch__search_vector=search_query, status=STATUS.CURATED)
+        if filters_q:
+            count_base = Antibody.objects.filter(
+                antibodysearch__search_vector=search_query, status=STATUS.CURATED)
+        else:
+            # With nothing to filter on the antibody itself, count on
+            # antibody_search alone: it carries its own status column (kept in
+            # sync by the migration 0023 triggers) and is a quarter of the size
+            # of api_antibody, so the count stops touching the antibody heap
+            # just to read a status that eliminates ~9% of the rows. Joining it
+            # made Postgres seq-scan all 6GB of api_antibody (measured: 18s
+            # against 12s uncapped, 490ms against 56ms for a term under the cap).
+            count_base = AntibodySearch.objects.filter(
+                search_vector=search_query, status=STATUS.CURATED)
 
-    filters_q = convert_filters_to_q(filters)
     filtered_antibodies = (
         base_query
         .filter(filters_q)
@@ -165,7 +232,12 @@ def fts_and_filter_search(page: int = 0, size: int = 10, search: str = '', filte
         filtered_antibodies = filtered_antibodies.distinct()
         count_query = count_query.values("pk").distinct()
 
-    antibodies_count = count_query.count()
+    if not search and not filters_q:
+        # the unfiltered total is the headline figure on the home page, so it
+        # has to stay exact rather than capped -- serve it from the stats cache
+        antibodies_count = curated_antibodies_count()
+    else:
+        antibodies_count = capped_count(count_query)
     if antibodies_count == 0:
         return [], 0
 
